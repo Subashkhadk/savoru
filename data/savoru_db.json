@@ -1,0 +1,505 @@
+{
+  "users": [
+    {
+      "id": "user-admin-root",
+      "username": "admin",
+      "email": "admin@savoru.com",
+      "passwordHash": "cce94a073aa35b2bf521c21fab13f21b328877db315987cf3c8c15b51366a0cb17e25ba5a6e8da780f0a1664a9bf42d0d56141bc177c10b4d02883754948693f",
+      "salt": "2d2ea350f0b3f329954af2a2663b7b43",
+      "role": "admin",
+      "status": "active",
+      "createdAt": "2026-10-26T01:00:41.836Z",
+      "lastLoginAt": "2026-11-17T05:02:50.240Z",
+      "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200",
+      "bio": "Lead Platform Administrator for SAVORU Team Pinnacle.",
+      "rewardPoints": 0,
+      "reservedPoints": 0,
+      "rewardedPostIds": [],
+      "subscription": {
+        "tier": "premium",
+        "plan": "lifetime",
+        "status": "active",
+        "startedAt": "2026-10-26T01:00:41.836Z",
+        "expiresAt": null
+      },
+      "usage": {
+        "kujiUses": 0,
+        "aiUses": 0,
+        "plannerUses": 0,
+        "monthlyPostCounts": {}
+      }
+    },
+    {
+      "id": "user-foodie-nepa",
+      "username": "foodie_nepa",
+      "email": "nepa@savoru.com",
+      "hash": "1a02080c7cc125cab1fd871d8b189f9141ad5f85f768d14e1b1f1c0cec0c46848f123ec7f211a996eccb90d3d4fcc14cc901e70b9df97a132f8711286adf8abf",
+      "passwordHash": "1a02080c7cc125cab1fd871d8b189f9141ad5f85f768d14e1b1f1c0cec0c46848f123ec7f211a996eccb90d3d4fcc14cc901e70b9df97a132f8711286adf8abf",
+      "salt": "ac5faef4acc647768634b423054d42e6",
+      "role": "user",
+      "status": "active",
+      "createdAt": "2026-10-12T01:00:41.837Z",
+      "lastLoginAt": "2026-10-26T01:09:05.725Z",
+      "avatar": "https://i.pravatar.cc/150?u=foodie_nepa",
+      "bio": "Kathmandu street food lover & momo fanatic.",
+      "country": "Nepal",
+      "rewardPoints": 0,
+      "reservedPoints": 0,
+      "rewardedPostIds": [],
+      "subscription": {
+        "tier": "free",
+        "plan": null,
+        "status": "active",
+        "startedAt": "2026-10-12T01:00:41.837Z",
+        "expiresAt": null
+      },
+      "usage": {
+        "kujiUses": 0,
+        "aiUses": 0,
+        "plannerUses": 0,
+        "monthlyPostCounts": {}
+      }
+    },
+    {
+      "id": "user-sushi-lover",
+      "username": "sushi_lover",
+      "email": "sushi@savoru.com",
+      "hash": "0faec808d42fd31548f603bd82289078ce918f6e04c2370c9b4b6f7c568497d7de868763b1b0e12653f16841d54f8390f72a14bba2639a83117b1ea12703ee1f",
+      "passwordHash": "0faec808d42fd31548f603bd82289078ce918f6e04c2370c9b4b6f7c568497d7de868763b1b0e12653f16841d54f8390f72a14bba2639a83117b1ea12703ee1f",
+      "salt": "02e8114a957680309e433766165bc134",
+      "role": "user",
+      "status": "active",
+      "createdAt": "2026-10-16T01:00:41.837Z",
+      "lastLoginAt": "2026-10-25T01:00:41.837Z",
+      "avatar": "https://i.pravatar.cc/150?u=sushi_lover",
+      "bio": "Tokyo food explorer, always hunting for the best Edomae sushi.",
+      "country": "Japan",
+      "rewardPoints": 0,
+      "reservedPoints": 0,
+      "rewardedPostIds": [],
+      "subscription": {
+        "tier": "free",
+        "plan": null,
+        "status": "active",
+        "startedAt": "2026-10-16T01:00:41.837Z",
+        "expiresAt": null
+      },
+      "usage": {
+        "kujiUses": 0,
+        "aiUses": 0,
+        "plannerUses": 0,
+        "monthlyPostCounts": {}
+      }
+    },
+    {
+      "id": "user-italian-chef",
+      "username": "italian_chef",
+      "email": "marco@savoru.com",
+      "hash": "1b7fe604cfdae3e0aecce85e9ba616436ca6244aa60a3a4f752825dfba34db57e0572df430504f3176b0b9e9bf51dde8e32e0b818fbc320cfdaf343a29b14d79",
+      "passwordHash": "1b7fe604cfdae3e0aecce85e9ba616436ca6244aa60a3a4f752825dfba34db57e0572df430504f3176b0b9e9bf51dde8e32e0b818fbc320cfdaf343a29b14d79",
+      "salt": "a48d068cbc11000c7e68fb140bb48adb",
+      "role": "user",
+      "status": "active",
+      "createdAt": "2026-10-19T01:00:41.838Z",
+      "lastLoginAt": "2026-10-24T01:00:41.838Z",
+      "avatar": "https://i.pravatar.cc/150?u=italian_chef",
+      "bio": "Preserving authentic Roman carbonara traditions. No cream!",
+      "country": "Italy",
+      "rewardPoints": 0,
+      "reservedPoints": 0,
+      "rewardedPostIds": [],
+      "subscription": {
+        "tier": "free",
+        "plan": null,
+        "status": "active",
+        "startedAt": "2026-10-19T01:00:41.838Z",
+        "expiresAt": null
+      },
+      "usage": {
+        "kujiUses": 0,
+        "aiUses": 0,
+        "plannerUses": 0,
+        "monthlyPostCounts": {}
+      }
+    },
+    {
+      "id": "user-suspended-test",
+      "username": "spammer_bot",
+      "email": "spam@badactor.net",
+      "hash": "35364f583cf8f9295152c9df6b7d0c37347d1b04f9f85990d849f4bcad62dd7f78233416a04aef4b5fab6cf2eb538190ef6ce5b9db94999023dee3f4e6b7b5da",
+      "passwordHash": "35364f583cf8f9295152c9df6b7d0c37347d1b04f9f85990d849f4bcad62dd7f78233416a04aef4b5fab6cf2eb538190ef6ce5b9db94999023dee3f4e6b7b5da",
+      "salt": "1ea3c7b3a778b4e720e390b5ad269bdc",
+      "role": "user",
+      "status": "suspended",
+      "createdAt": "2026-10-23T01:00:41.839Z",
+      "lastLoginAt": "2026-10-25T01:00:41.839Z",
+      "avatar": "https://i.pravatar.cc/150?u=spammer_bot",
+      "bio": "Commercial advertising account.",
+      "rewardPoints": 0,
+      "reservedPoints": 0,
+      "rewardedPostIds": [],
+      "subscription": {
+        "tier": "free",
+        "plan": null,
+        "status": "active",
+        "startedAt": "2026-10-23T01:00:41.839Z",
+        "expiresAt": null
+      },
+      "usage": {
+        "kujiUses": 0,
+        "aiUses": 0,
+        "plannerUses": 0,
+        "monthlyPostCounts": {}
+      }
+    }
+  ],
+  "posts": [
+    {
+      "id": "post-1",
+      "author": {
+        "id": "user-foodie-nepa",
+        "username": "foodie_nepa",
+        "avatar": "https://i.pravatar.cc/150?u=foodie_nepa"
+      },
+      "dish": "Steamed Buff Momo with Sesame Achar",
+      "image": "https://images.unsplash.com/photo-1625937659734-026857106093?auto=format&fit=crop&q=80&w=800",
+      "description": "Steamed dumplings filled with spiced minced meat, scallions, and timur pepper, paired with roasted tomato-sesame dip.",
+      "location": "Kathmandu, Nepal",
+      "likes": 128,
+      "category": "Traditional",
+      "status": "published",
+      "createdAt": "2026-10-21T01:00:41.839Z"
+    },
+    {
+      "id": "post-2",
+      "author": {
+        "id": "user-sushi-lover",
+        "username": "sushi_lover",
+        "avatar": "https://i.pravatar.cc/150?u=sushi_lover"
+      },
+      "dish": "Salmon & Otoro Nigiri Flight",
+      "image": "https://images.unsplash.com/photo-1579871494447-9811cf80d66c?auto=format&fit=crop&q=80&w=800",
+      "description": "Fresh bluefin fatty tuna and Atlantic salmon cuts brushed with warm nikiri shoyu over red vinegar shari.",
+      "location": "Tokyo, Japan",
+      "likes": 256,
+      "category": "Fine Dining",
+      "status": "published",
+      "createdAt": "2026-10-22T01:00:41.839Z"
+    },
+    {
+      "id": "post-3",
+      "author": {
+        "id": "user-italian-chef",
+        "username": "italian_chef",
+        "avatar": "https://i.pravatar.cc/150?u=italian_chef"
+      },
+      "dish": "Authentic Roman Spaghetti Carbonara",
+      "image": "https://images.unsplash.com/photo-1612874742237-6526221588e3?auto=format&fit=crop&q=80&w=800",
+      "description": "Cured guanciale rendered crisp, tossed with farm eggs, aged Pecorino Romano, and freshly cracked Tellicherry black pepper.",
+      "location": "Rome, Italy",
+      "likes": 312,
+      "category": "Traditional",
+      "status": "published",
+      "createdAt": "2026-10-24T01:00:41.839Z"
+    },
+    {
+      "id": "post-4",
+      "author": {
+        "id": "user-sushi-lover",
+        "username": "sushi_lover",
+        "avatar": "https://i.pravatar.cc/150?u=sushi_lover"
+      },
+      "dish": "Mexico City Birria Street Tacos",
+      "image": "https://images.unsplash.com/photo-1551504734-5ee1c4a1479b?auto=format&fit=crop&q=80&w=800",
+      "description": "Tender braised beef folded in crispy chili-dipped corn tortillas served with a cup of piping hot consommé for dipping.",
+      "location": "Mexico City, Mexico",
+      "likes": 420,
+      "category": "Street Food",
+      "status": "published",
+      "createdAt": "2026-10-25T01:00:41.839Z"
+    }
+  ],
+  "kujiPrizes": [
+    {
+      "id": "kuji-500-s",
+      "budgetTier": "500",
+      "name": "Kurobuta Pork Cutlet Onigiri Feast",
+      "jpName": "黒豚カツおにぎり極み膳",
+      "rarity": "S",
+      "price": "¥500",
+      "count": 3,
+      "emoji": "🍙",
+      "description": "Crispy deep-fried premium Kagoshima black pork folded into golden sesame Koshihikari rice.",
+      "weight": 10,
+      "isActive": true
+    },
+    {
+      "id": "kuji-500-a",
+      "budgetTier": "500",
+      "name": "Artisan Tamagoyaki & Karaage Bento",
+      "jpName": "築地玉子焼き唐揚げ弁当",
+      "rarity": "A",
+      "price": "¥480",
+      "count": 8,
+      "emoji": "🍱",
+      "description": "Tsukiji sweet rolled omelet paired with twice-fried ginger-soy chicken tenders.",
+      "weight": 25,
+      "isActive": true
+    },
+    {
+      "id": "kuji-1000-s",
+      "budgetTier": "1000",
+      "name": "Truffle Oil Chashu Tonkotsu Deluxe",
+      "jpName": "トリュフ香る特製チャーシュー豚骨",
+      "rarity": "S",
+      "price": "¥1,000",
+      "count": 4,
+      "emoji": "🍜",
+      "description": "24-hour rich pork bone broth infused with black truffle oil and 4 thick seared chashu slices.",
+      "weight": 10,
+      "isActive": true
+    },
+    {
+      "id": "kuji-1000-a",
+      "budgetTier": "1000",
+      "name": "Crispy Iberico Katsu Curry Grand Bowl",
+      "jpName": "極上ロースカツ熟成カレー",
+      "rarity": "A",
+      "price": "¥980",
+      "count": 10,
+      "emoji": "🍛",
+      "description": "Golden panko-crusted pork cutlet bathed in aromatic slow-cooked spice curry.",
+      "weight": 25,
+      "isActive": true
+    },
+    {
+      "id": "kuji-3000-s",
+      "budgetTier": "3000",
+      "name": "A5 Miyazaki Wagyu Yakiniku Platter",
+      "jpName": "A5宮崎牛極上焼肉三昧コース",
+      "rarity": "S",
+      "price": "¥3,000",
+      "count": 2,
+      "emoji": "🥩",
+      "description": "Melt-in-your-mouth BMS10 marbled beef short ribs and ribeye with pink Himalayan salt.",
+      "weight": 10,
+      "isActive": true
+    },
+    {
+      "id": "kuji-5000-s",
+      "budgetTier": "5000",
+      "name": "Legendary Kobe Beef & Truffle Kaiseki",
+      "jpName": "幻の神戸牛＆極上懐石フルコース",
+      "rarity": "S",
+      "price": "¥5,000",
+      "count": 1,
+      "emoji": "👑",
+      "description": "The pinnacle of Japanese culinary art: Certified Kobe Beef Teppanyaki and seasonal matsutake.",
+      "weight": 8,
+      "isActive": true
+    }
+  ],
+  "aiLogs": [
+    {
+      "id": "ai-log-1",
+      "timestamp": "2026-10-26T00:00:41.839Z",
+      "promptSnippet": "What makes authentic Japanese Tonkotsu ramen broth so rich?",
+      "model": "gemini-3.8-flash",
+      "status": "success",
+      "latencyMs": 840,
+      "tokensUsed": 312,
+      "estimatedCostUsd": 0.000047
+    },
+    {
+      "id": "ai-log-2",
+      "timestamp": "2026-10-26T00:30:41.839Z",
+      "promptSnippet": "Tell me about traditional Nepali Momos and tomato achar",
+      "model": "gemini-3.8-flash",
+      "status": "success",
+      "latencyMs": 720,
+      "tokensUsed": 280,
+      "estimatedCostUsd": 0.000042
+    },
+    {
+      "id": "ai-log-3",
+      "timestamp": "2026-10-26T00:50:41.839Z",
+      "promptSnippet": "Top Street Food Spots in Osaka",
+      "model": "gemini-3.8-flash",
+      "status": "success",
+      "latencyMs": 910,
+      "tokensUsed": 350,
+      "estimatedCostUsd": 0.000052
+    }
+  ],
+  "auditLogs": [
+    {
+      "id": "audit-1794891770245-x7eky",
+      "timestamp": "2026-11-17T05:02:50.245Z",
+      "adminId": "user-admin-root",
+      "adminUsername": "admin",
+      "action": "ADMIN_LOGIN_SUCCESS",
+      "targetType": "auth",
+      "details": "Administrator logged into management console.",
+      "ipAddress": "127.0.0.1"
+    },
+    {
+      "id": "audit-1794538773366-9yrd8",
+      "timestamp": "2026-11-13T02:59:33.366Z",
+      "adminId": "user-admin-root",
+      "adminUsername": "admin",
+      "action": "ADMIN_LOGIN_SUCCESS",
+      "targetType": "auth",
+      "details": "Administrator logged into management console.",
+      "ipAddress": "127.0.0.1"
+    },
+    {
+      "id": "audit-1794538730988-rk73w",
+      "timestamp": "2026-11-13T02:58:50.988Z",
+      "adminId": "user-admin-root",
+      "adminUsername": "admin",
+      "action": "ADMIN_LOGIN_SUCCESS",
+      "targetType": "auth",
+      "details": "Administrator logged into management console.",
+      "ipAddress": "127.0.0.1"
+    },
+    {
+      "id": "audit-1794538691008-odlbx",
+      "timestamp": "2026-11-13T02:58:11.008Z",
+      "adminId": "user-admin-root",
+      "adminUsername": "admin",
+      "action": "ADMIN_LOGIN_SUCCESS",
+      "targetType": "auth",
+      "details": "Administrator logged into management console.",
+      "ipAddress": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792976949706-l9p0r",
+      "timestamp": "2026-10-26T01:09:09.706Z",
+      "adminId": "user-admin-root",
+      "adminUsername": "admin",
+      "action": "ADMIN_LOGIN_SUCCESS",
+      "targetType": "auth",
+      "details": "Administrator logged into management console.",
+      "ipAddress": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792976945739-1f3ze",
+      "timestamp": "2026-10-26T01:09:05.739Z",
+      "adminId": "user-foodie-nepa",
+      "adminUsername": "foodie_nepa",
+      "action": "UNAUTHORIZED_ADMIN_ACCESS_ATTEMPT",
+      "targetType": "auth",
+      "details": "User attempted to access admin endpoint: GET /api/admin/overview",
+      "ipAddress": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792976926324-1xtjp",
+      "timestamp": "2026-10-26T01:08:46.324Z",
+      "adminId": "user-admin-root",
+      "adminUsername": "admin",
+      "action": "ADMIN_LOGIN_SUCCESS",
+      "targetType": "auth",
+      "details": "Administrator logged into management console.",
+      "ipAddress": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792976920369-2ui0a",
+      "timestamp": "2026-10-26T01:08:40.369Z",
+      "adminId": "user-admin-root",
+      "adminUsername": "admin",
+      "action": "ADMIN_LOGIN_SUCCESS",
+      "targetType": "auth",
+      "details": "Administrator logged into management console.",
+      "ipAddress": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792976873212-wjuz0",
+      "timestamp": "2026-10-26T01:07:53.212Z",
+      "adminId": "user-admin-root",
+      "adminUsername": "admin",
+      "action": "ADMIN_LOGIN_SUCCESS",
+      "targetType": "auth",
+      "details": "Administrator logged into management console.",
+      "ipAddress": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792976868739-kjgof",
+      "timestamp": "2026-10-26T01:07:48.739Z",
+      "adminId": "user-admin-root",
+      "adminUsername": "admin",
+      "action": "ADMIN_LOGIN_SUCCESS",
+      "targetType": "auth",
+      "details": "Administrator logged into management console.",
+      "ipAddress": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792976863788-6mcga",
+      "timestamp": "2026-10-26T01:07:43.788Z",
+      "adminId": "user-admin-root",
+      "adminUsername": "admin",
+      "action": "ADMIN_LOGIN_SUCCESS",
+      "targetType": "auth",
+      "details": "Administrator logged into management console.",
+      "ipAddress": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792976466265-164ll",
+      "timestamp": "2026-10-26T01:01:06.265Z",
+      "adminId": "user-admin-root",
+      "adminUsername": "admin",
+      "action": "ADMIN_LOGIN_SUCCESS",
+      "targetType": "auth",
+      "details": "Administrator logged into management console.",
+      "ipAddress": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792976452375-cuby9",
+      "timestamp": "2026-10-26T01:00:52.375Z",
+      "adminId": "user-foodie-nepa",
+      "adminUsername": "foodie_nepa",
+      "action": "ADMIN_LOGIN_DENIED_NON_ADMIN",
+      "targetType": "auth",
+      "details": "Non-admin user \"foodie_nepa\" attempted login to admin portal.",
+      "ipAddress": "127.0.0.1"
+    },
+    {
+      "id": "audit-1792976446503-9x6dv",
+      "timestamp": "2026-10-26T01:00:46.503Z",
+      "adminId": "user-admin-root",
+      "adminUsername": "admin",
+      "action": "ADMIN_LOGIN_SUCCESS",
+      "targetType": "auth",
+      "details": "Administrator logged into management console.",
+      "ipAddress": "127.0.0.1"
+    },
+    {
+      "id": "audit-boot-1",
+      "timestamp": "2026-10-25T01:00:41.839Z",
+      "adminId": "user-admin-root",
+      "adminUsername": "admin",
+      "action": "SYSTEM_BOOTSTRAP",
+      "targetType": "settings",
+      "details": "SAVORU Core Database initialized with primary admin credentials and seed data."
+    }
+  ],
+  "payments": [],
+  "pointTransactions": [],
+  "pointReservations": [],
+  "settings": {
+    "maintenanceMode": false,
+    "maintenanceMessage": "SAVORU is currently undergoing scheduled maintenance. Please check back shortly.",
+    "allowNewRegistrations": true,
+    "requireRegistrationApproval": false,
+    "dailyAiLimitPerUser": 50,
+    "defaultModel": "gemini-3.8-flash",
+    "temperature": 0.7,
+    "maxOutputTokens": 1000,
+    "systemPrompt": "You are SAVORU AI, an expert culinary ambassador for SAVORU. Your expertise covers world cuisines, authentic spices, food history, and meal recommendations.",
+    "featureFlags": {
+      "kujiEnabled": true,
+      "mapEnabled": true,
+      "communityEnabled": true,
+      "aiAssistantEnabled": true
+    }
+  }
+}

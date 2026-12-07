@@ -1,0 +1,137 @@
+@import "tailwindcss";
+
+:root {
+  --color-brand-primary: #1a3c34; /* Deep Forest Green */
+  --color-brand-accent: #a33e24;  /* Terracotta */
+  --color-brand-highlight: #f4d03f; /* Soft Golden Yellow */
+  --color-brand-background: #fdfaf6; /* Warm Cream */
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    overflow-x: clip;
+  }
+
+  body {
+    overflow-x: clip;
+    background-color: var(--color-brand-background);
+    color: var(--color-brand-primary);
+    font-family:
+      system-ui,
+      -apple-system,
+      BlinkMacSystemFont,
+      'Segoe UI',
+      Roboto,
+      'Hiragino Sans',
+      'Hiragino Kaku Gothic ProN',
+      'Yu Gothic UI',
+      'Meiryo',
+      'Noto Sans',
+      'Noto Sans JP',
+      'Noto Sans Devanagari',
+      'Noto Sans Bengali',
+      'Noto Sans Arabic',
+      'Noto Sans Hebrew',
+      'Noto Sans KR',
+      'Noto Sans SC',
+      'Noto Sans TC',
+      'Noto Sans Thai',
+      'Noto Sans Khmer',
+      'Noto Sans Lao',
+      'Noto Sans Myanmar',
+      'Noto Sans Ethiopic',
+      'Apple Color Emoji',
+      'Noto Color Emoji',
+      sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+    letter-spacing: normal;
+    word-spacing: normal;
+    font-kerning: normal;
+    font-variant-ligatures: normal;
+    text-rendering: auto;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+    letter-spacing: inherit;
+    word-spacing: inherit;
+  }
+}
+
+/* Mobile-only typography & input zoom safeguards (< 640px) — desktop stays unchanged */
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: max(16px, 1em);
+  }
+
+  .tracking-wider {
+    letter-spacing: 0.02em;
+  }
+
+  .tracking-widest {
+    letter-spacing: 0.035em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Ensure URLs, handles, and numeric tags stay natural inside RTL pages */
+[dir="rtl"] bdi,
+[dir="rtl"] .ltr-keep {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+@keyframes savoru-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.shimmer-block {
+  background: linear-gradient(
+    90deg,
+    #ece8e1 0%,
+    #f7f4ee 40%,
+    #ece8e1 80%
+  );
+  background-size: 200% 100%;
+  animation: savoru-shimmer 1.5s ease-in-out infinite;
+}
+
+.shimmer-dark {
+  background: linear-gradient(
+    90deg,
+    #1e293b 0%,
+    #334155 40%,
+    #1e293b 80%
+  );
+  background-size: 200% 100%;
+  animation: savoru-shimmer 1.5s ease-in-out infinite;
+}

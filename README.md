@@ -1,11 +1,21 @@
-<div align="center">
+# SAVORU: Global Cultural Food Discovery
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+"Discover the World, One Bite at a Time."
 
-  <h1>Built with AI Studio</h2>
+## Monetization Roadmap
+1. Freemium membership (Advanced AI limits).
+2. Sponsored food discovery campaigns (disclosed).
+3. Local business promotional profiles.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## Feature Status
+- **Implemented (UI)**: Auth, Feed, Profile, Upload, Map, AI Chat, Search, Kuji.
+- **Mocked**: Feed data, Kuji logic, AI Chat response.
+- **Needs Configuration**: PostgreSQL, Cloud Image Storage, Maps API, Gemini API, Django Secret Key.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
-
-</div>
+## Test Checklist
+- [ ] User can register and login.
+- [ ] User can create a post with an image.
+- [ ] Feed displays posts correctly.
+- [ ] Map loads and interacts.
+- [ ] AI chat responds to inputs.
+- [ ] Food Kuji game logic runs.

@@ -1,0 +1,6 @@
+{
+  "name": "SAVORU",
+  "description": "A global cultural food discovery and social platform designed to connect people through food, culture, and community.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
