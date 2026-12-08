@@ -19,6 +19,7 @@ import { useLanguage } from '../context/LanguageContext';
 import FoodCard from '../components/FoodCard';
 import { FoodCardSkeleton } from '../components/Skeletons';
 import FollowListModal, { FollowListTab } from '../components/FollowListModal';
+import { TranslatableTextBlock } from '../components/TranslateControl';
 
 export default function PublicProfilePage() {
   const { t } = useTranslation();
@@ -340,9 +341,16 @@ export default function PublicProfilePage() {
           </div>
 
           {/* Public Bio */}
-          <p className="text-sm text-gray-700 mt-4 leading-relaxed max-w-3xl">
-            {profile.bio || t('profile.publicProfile')}
-          </p>
+          <div className="mt-4 max-w-3xl">
+            {profile.bio ? (
+              <TranslatableTextBlock
+                text={profile.bio}
+                textClassName="text-sm text-gray-700 leading-relaxed whitespace-pre-line break-words"
+              />
+            ) : (
+              <p className="text-sm text-gray-700 leading-relaxed">{t('profile.publicProfile')}</p>
+            )}
+          </div>
 
           {/* Public Social Statistics Bar (Interactive) */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 pt-5 border-t border-gray-100">

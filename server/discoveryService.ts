@@ -2,6 +2,15 @@ import { GoogleGenAI } from '@google/genai';
 import { db, PostItem } from './store.ts';
 import { pgSync } from './pgPersistence.ts';
 import { findAtlasDishesForLocation, findAtlasDishByName } from './culinaryAtlas.ts';
+import {
+  classifyGeminiFailure,
+  isGeminiAvailable,
+  isGeminiQuotaError,
+  markGeminiCooldown,
+  recordAiFailure,
+  recordAiSuccess,
+} from './aiDiagnostics.ts';
+export { isGeminiAvailable, isGeminiQuotaError, markGeminiCooldown };
 
 export interface GeoLocationInfo {
   name: string;
@@ -129,30 +138,6 @@ function setEphemeral(key: string, value: any, ttlMs = 4 * 60 * 1000) {
 
 function getMapsApiKey(): string {
   return (process.env.GOOGLE_MAPS_API_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
-}
-
-let geminiCooldownUntil = 0;
-
-export function isGeminiQuotaError(err: any): boolean {
-  const msg = `${err?.message || ''} ${JSON.stringify(err || {})}`.toLowerCase();
-  return (
-    err?.status === 402 ||
-    err?.status === 429 ||
-    err?.code === 402 ||
-    msg.includes('402') ||
-    msg.includes('resource_exhausted') ||
-    msg.includes('prepayment credits') ||
-    msg.includes('quota')
-  );
-}
-
-export function markGeminiCooldown(minutes = 15): void {
-  geminiCooldownUntil = Date.now() + minutes * 60 * 1000;
-}
-
-export function isGeminiAvailable(): boolean {
-  const key = (process.env.GEMINI_API_KEY || '').trim();
-  return Boolean(key) && Date.now() >= geminiCooldownUntil;
 }
 
 function getAiClient(): GoogleGenAI | null {
@@ -1184,7 +1169,6 @@ Rules:
         contents: prompt,
         config: {
           responseMimeType: 'application/json',
-          temperature: 0.3,
         },
       }),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 9000)),
@@ -1195,6 +1179,7 @@ Rules:
     const items = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.foods) ? parsed.foods : [];
     if (items.length === 0) return null;
 
+    recordAiSuccess('gemini-4-hydrogen');
     return items.slice(0, 7).map((item: any) => ({
       englishName: String(item.englishName || item.name || 'Local Specialty'),
       localName: String(item.localName || item.englishName || ''),
@@ -1210,9 +1195,7 @@ Rules:
       diningSearchTerm: String(item.diningSearchTerm || item.englishName || 'restaurant'),
     }));
   } catch (err) {
-    if (isGeminiQuotaError(err)) {
-      markGeminiCooldown(30);
-    }
+    recordAiFailure(classifyGeminiFailure(err), { isProbe: true });
     return null;
   }
 }
@@ -2024,13 +2007,16 @@ Rules:
             ai.models.generateContent({
               model: 'gemini-4-hydrogen',
               contents: prompt,
-              config: { responseMimeType: 'application/json', temperature: 0.25 },
+              config: { responseMimeType: 'application/json' },
             }),
             new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000)),
           ]);
-          if (resp?.text) return JSON.parse(resp.text);
+          if (resp?.text) {
+            recordAiSuccess('gemini-4-hydrogen');
+            return JSON.parse(resp.text);
+          }
         } catch (err) {
-          if (isGeminiQuotaError(err)) markGeminiCooldown(30);
+          recordAiFailure(classifyGeminiFailure(err), { isProbe: true });
           return null;
         }
         return null;

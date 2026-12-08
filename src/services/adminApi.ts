@@ -117,6 +117,10 @@ export const adminApi = {
     adminAxios.get('/ai/config'),
   updateAiConfig: (config: any) =>
     adminAxios.patch('/ai/config', config),
+  getAiStatus: () =>
+    adminAxios.get('/ai/status'),
+  testAiRecovery: () =>
+    adminAxios.post('/ai/test-recovery'),
   getAiLogs: (params?: { page?: number; limit?: number; status?: string }) =>
     adminAxios.get('/ai/logs', { params }),
 

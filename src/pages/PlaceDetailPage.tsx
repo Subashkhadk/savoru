@@ -25,6 +25,7 @@ import axios from 'axios';
 import { useTranslation } from 'react-i18next';
 import { discoveryService, PlaceDetailFull } from '../services/api';
 import { useLocationContext } from '../context/LocationContext';
+import { TranslatableTextBlock } from '../components/TranslateControl';
 
 export default function PlaceDetailPage() {
   const { t } = useTranslation();
@@ -306,9 +307,12 @@ export default function PlaceDetailPage() {
               </div>
 
               {place.editorialSummary && (
-                <p className="text-xs sm:text-sm text-gray-600 bg-stone-50 border border-stone-200/70 rounded-2xl p-3.5">
-                  {place.editorialSummary}
-                </p>
+                <div className="bg-stone-50 border border-stone-200/70 rounded-2xl p-3.5">
+                  <TranslatableTextBlock
+                    text={place.editorialSummary}
+                    textClassName="text-xs sm:text-sm text-gray-600 leading-relaxed whitespace-pre-line break-words"
+                  />
+                </div>
               )}
 
               {/* Highlights / Amenities */}
@@ -441,7 +445,10 @@ export default function PlaceDetailPage() {
                     )}
                   </div>
                 </div>
-                <p className="text-xs text-gray-600 leading-relaxed">{rev.text}</p>
+                <TranslatableTextBlock
+                  text={rev.text}
+                  textClassName="text-xs text-gray-600 leading-relaxed whitespace-pre-line break-words"
+                />
               </div>
             ))}
           </div>

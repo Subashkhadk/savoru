@@ -169,7 +169,12 @@
     "reportReasonPlaceholder": "اشرح سبب مخالفة هذا المنشور لإرشادات المجتمع...",
     "reportSubmitted": "تم إرسال البلاغ. شكراً لمساهمتك في أمان SAVORU.",
     "signInToInteract": "يرجى تسجيل الدخول للإعجاب أو التعليق.",
-    "globalPostsCount": "{{count}} منشورات عالمية • اختر مدينة أو بلدًا أعلاه للأماكن المحلية"
+    "globalPostsCount": "{{count}} منشورات عالمية • اختر مدينة أو بلدًا أعلاه للأماكن المحلية",
+    "seeOriginal": "عرض النص الأصلي",
+    "seeTranslation": "عرض الترجمة",
+    "alreadyInLanguage": "المحتوى بلغة التطبيق الحالية بالفعل",
+    "translationError": "تعذرت الترجمة الآن.",
+    "retry": "إعادة المحاولة"
   },
   "postDetail": {
     "notFound": "المنشور غير موجود",
@@ -326,7 +331,18 @@
     "inputPlaceholder": "اكتب سؤالك بأي لغة (العربية، الأردية، الإنجليزية، اليابانية، البرمجة...)...",
     "send": "إرسال",
     "thinking": "SAVORU AI يفكر في الإجابة...",
-    "freeRemaining": "تبقّت {{count}} استشارات مجانية"
+    "freeRemaining": "تبقّت {{count}} استشارات مجانية",
+    "unavailableTitle": "مساعد الذكاء الاصطناعي غير متاح مؤقتًا",
+    "unavailableMessage": "ردود الذكاء الاصطناعي غير متاحة مؤقتًا. يرجى المحاولة مرة أخرى لاحقًا. لا تزال ميزات SAVORU الأخرى متاحة.",
+    "rateLimitedMessage": "طلبات كثيرة جدًا حاليًا. يرجى الانتظار قليلًا ثم المحاولة مجددًا.",
+    "retry": "إعادة المحاولة",
+    "retrying": "جارٍ إعادة المحاولة...",
+    "otherFeaturesLabel": "استكشف الآن:",
+    "exploreMapLink": "خريطة العالم",
+    "foodKujiLink": "كوجي الطعام",
+    "mealPlannerLink": "مخطط الوجبات",
+    "nutritionEstimateBtn": "تقدير القيمة الغذائية",
+    "nutritionEstimating": "جارٍ تقدير التغذية..."
   },
   "planner": {
     "title": "مخطط الوجبات الثقافي الأسبوعي",

@@ -523,10 +523,10 @@ export const aiService = {
     api.post<{
       reply: string;
       model?: string;
+      provider?: string;
       sources?: AiChatSource[];
       latencyMs?: number;
-      quotaExhausted?: boolean;
-      noticeCode?: string;
+      cached?: boolean;
     }>('/ai/chat', {
       message,
       history,
@@ -543,7 +543,14 @@ export const aiService = {
     api.delete<{ success: boolean }>(`/ai/conversations/${encodeURIComponent(id)}`),
   clearConversations: () => api.delete<{ success: boolean }>('/ai/conversations'),
   recommend: (context: any) => api.post('/ai/recommend', context),
-  getNutrition: (recipeData: any) => api.post('/ai/nutrition', { recipeData }),
+  getNutrition: (recipeData: any, bypassCooldown = false) =>
+    api.post<{
+      calories: number;
+      protein: number;
+      carbs: number;
+      fat: number;
+      cached?: boolean;
+    }>('/ai/nutrition', { recipeData, ...(bypassCooldown ? { bypassCooldown: true } : {}) }),
 };
 
 export const translationService = {
@@ -557,12 +564,15 @@ export const translationService = {
       targetLang: string;
       translatedText: string;
       detectedSourceLang: string;
+      alreadyInTargetLang?: boolean;
       cached: boolean;
       translations: Array<{
         original: string;
         translated: string;
         detectedSourceLang: string;
+        alreadyInTargetLang?: boolean;
         cached: boolean;
+        failed?: boolean;
       }>;
     }>('/translate', params),
 };

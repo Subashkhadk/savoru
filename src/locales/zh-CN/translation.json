@@ -169,7 +169,12 @@
     "reportReasonPlaceholder": "请说明此内容违反社区规范的原因...",
     "reportSubmitted": "举报已提交，感谢您维护社区安全。",
     "signInToInteract": "请登录后再点赞或发表评论。",
-    "globalPostsCount": "{{count}} 条全球美食帖 • 在上方选择城市或国家查看本地推荐"
+    "globalPostsCount": "{{count}} 条全球美食帖 • 在上方选择城市或国家查看本地推荐",
+    "seeOriginal": "查看原文",
+    "seeTranslation": "查看翻译",
+    "alreadyInLanguage": "已是当前应用语言",
+    "translationError": "暂时无法翻译。",
+    "retry": "重试"
   },
   "postDetail": {
     "notFound": "未找到帖子",
@@ -326,7 +331,18 @@
     "inputPlaceholder": "用中文、英文、日文或任意语言输入您的问题...",
     "send": "发送",
     "thinking": "SAVORU AI 正在思考...",
-    "freeRemaining": "剩余 {{count}} 次免费 AI 咨询"
+    "freeRemaining": "剩余 {{count}} 次免费 AI 咨询",
+    "unavailableTitle": "AI 助手暂时不可用",
+    "unavailableMessage": "AI 回复暂时不可用，请稍后再试。SAVORU 的其他功能仍可正常使用。",
+    "rateLimitedMessage": "当前请求过多，请稍等片刻后重试。",
+    "retry": "重试",
+    "retrying": "正在重试...",
+    "otherFeaturesLabel": "立即可用功能：",
+    "exploreMapLink": "世界地图",
+    "foodKujiLink": "美食抽签",
+    "mealPlannerLink": "膳食计划",
+    "nutritionEstimateBtn": "估算营养成分",
+    "nutritionEstimating": "正在估算营养..."
   },
   "planner": {
     "title": "每周文化膳食计划",

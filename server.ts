@@ -2,7 +2,6 @@ import express, { Request, Response, NextFunction } from 'express';
 import http from 'http';
 import crypto from 'crypto';
 import { createServer as createViteServer } from 'vite';
-import { GoogleGenAI } from '@google/genai';
 import dotenv from 'dotenv';
 import path from 'path';
 
@@ -45,19 +44,18 @@ import {
   getFoodDetail,
   getLocationAdaptiveFeed,
   executeGlobalSearch,
-  isGeminiAvailable,
-  isGeminiQuotaError,
-  markGeminiCooldown,
 } from './server/discoveryService';
 import {
   translateTexts,
   normalizeLanguageCode,
   getWorldwideLanguageCatalog,
   isValidWorldwideLanguageCode,
+  checkTranslationRateLimit,
 } from './server/translationService';
 import {
   generateUniversalAiReply,
-  buildAiQuotaFallbackReply,
+  estimateDishNutrition,
+  PUBLIC_AI_UNAVAILABLE_MESSAGE,
   checkAiRateLimit,
   AiServiceError,
   listUserAiConversations,
@@ -110,25 +108,9 @@ app.use('/api', async (_req: Request, res: Response, next: NextFunction) => {
   }
 });
 
-// ==========================================
-// MOUNT API ROUTERS
-// ==========================================
+// Mount API routers
 app.use('/api/admin', adminRoutes);
 app.use('/api/subscription', subscriptionRoutes);
-
-// Initialize GoogleGenAI SDK with recommended header
-const apiKey = process.env.GEMINI_API_KEY;
-let aiClient: GoogleGenAI | null = null;
-if (apiKey) {
-  aiClient = new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
-}
 
 function sanitizePublicUser(user: User, viewerId?: string) {
   const { passwordHash, salt, hash, resetCodeHash, resetCodeExpiresAt, ...safe } = user as any;
@@ -1490,71 +1472,6 @@ app.post(['/api/events/:id/register', '/api/events/:id/register/'], requireAuth,
 });
 
 // ==========================================
-// CULINARY KNOWLEDGE BASE FALLBACK
-// ==========================================
-function getKnowledgeBaseResponse(query: string): string {
-  const q = query.toLowerCase();
-
-  if (q.includes('momo') || q.includes('nepal') || q.includes('kathmandu')) {
-    return `🥟 **Authentic Nepali Momo Insight**\n\nMomo is Nepal's most iconic dish, with roots traced to Newari traders along ancient trans-Himalayan trade routes.\n\n• **The Fillings**: Traditionally spiced water-buffalo (buff) or chicken, infused with finely minced onions, garlic, ginger, cilantro, and roasted *timur* (Himalayan Sichuan pepper).\n• **The Essential Dip**: Served with fiery, tangy **Golbheda ko Achar** made from charred tomatoes, roasted sesame seeds, garlic, and fresh green chilies.\n• **Varieties to Try**: *Kothey Momo* (crispy pan-fried bottoms with juicy steamed tops) or *Jhol Momo* (bathed in a steaming sesame-coriander spiced broth).`;
-  }
-
-  if (q.includes('ramen') || q.includes('noodle') || q.includes('tonkotsu') || q.includes('shoyu')) {
-    return `🍜 **Japanese Ramen Exploration**\n\nRamen is a masterwork of 5 harmonious components: **Broth**, **Tare**, **Noodles**, **Aroma Oil**, and **Toppings**.\n\n• **Hakata Tonkotsu**: 18-hour rolling boil of pork marrow bones yielding a rich, collagenous, creamy white broth served with thin, firm straight noodles.\n• **Tokyo Shoyu**: Clear, fragrant chicken and dashi broth seasoned with barrel-aged soy sauce and chashu pork.\n• **Sapporo Miso**: Hearty, wok-charred miso paste with garlic, sweet corn, butter, and wavy yellow egg noodles.\n• **Kyoto Tsukemen**: Chilled ultra-thick noodles dipped bite-by-bite into an intense bonito-pork reduction.\n• **SAVORU Tip**: Roll the **Food Kuji** for budget-matched ramen picks from ¥500 to ¥1,500!`;
-  }
-
-  if (q.includes('sushi') || q.includes('sashimi') || q.includes('raw fish') || q.includes('nigiri')) {
-    return `🍣 **Edomae Sushi & Dining Etiquette**\n\n• **The Secret**: It's all about the *shari* (sushi rice)—seasoned with *akazu* (red sake lees vinegar) at body temperature to match the fish.\n• **Proper Etiquette**: It is completely acceptable (and traditional) to eat nigiri with your hands! Invert the piece slightly so the fish touches your tongue first, not the rice.\n• **Top Cuts**: *Otoro* (fatty tuna belly), *Uni* (sweet sea urchin from Hokkaido), *Shime-saba* (cured mackerel), and *Anago* (simmered saltwater eel with sweet nikiri glaze).`;
-  }
-
-  if (q.includes('kuji') || q.includes('lottery') || q.includes('budget') || q.includes('game')) {
-    return `🎌 **SAVORU Food Kuji (予算別フードくじ)**\n\nFood Kuji brings Japanese anime lottery excitement into daily dining decisions!\n\n1. **Select Budget**: Choose a tier like ¥500, ¥1,000, ¥1,500, ¥2,000, ¥3,000, or ¥5,000.\n2. **Draw**: Watch the 3D Kuji capsule box shake with mechanical lighting effects.\n3. **Win Tiers**: \n   - **S-Tier (Legendary)**: Kobe Beef, Truffle Tonkotsu, or A5 Wagyu Yakiniku with golden particle bursts!\n   - **A-Tier (Super Rare)**: Charcoal Unagi, Katsu Curry, or Otoro Nigiri.\n   - **B/C-Tier**: Comforting everyday classics like Gyudon and Onigiri.\n4. **Action**: Save won items to your **Meal Planner** or map them on **Explore**!`;
-  }
-
-  if (q.includes('substitute') || q.includes('substitut') || q.includes('replace') || q.includes('allergy') || q.includes('vegan') || q.includes('gluten')) {
-    return `🌱 **SAVORU Culinary Substitutions Guide**\n\n• **Fish Sauce / Oyster Sauce**: Simmer dried shiitake mushrooms with kombu kelp and dark soy sauce, or use vegan mushroom oyster sauce.\n• **Mirin**: Equal parts dry white wine or sake mixed with a teaspoon of sugar or honey.\n• **Heavy Cream**: Full-fat coconut cream or soaked raw cashews blended silky smooth with water.\n• **Egg Replacer**: 3 tablespoons of Aquafaba (chickpea liquid) per egg for binding, or 1 tbsp ground flaxseed soaked in 3 tbsp warm water.\n• **Tamari / Soy Sauce**: Coconut aminos (soy-free & gluten-free) or tamari (naturally gluten-free).`;
-  }
-
-  if (q.includes('tokyo') || q.includes('osaka') || q.includes('kyoto') || q.includes('japan')) {
-    return `🗾 **Japan Food Capitals: What & Where to Eat**\n\n• **Tokyo**: Tsukiji Outer Market for fresh tamagoyaki and sea urchin bowls; Shinjuku's Omoide Yokocho for charcoal yakitori skewers; Ginza for world-class sushi.\n• **Osaka**: Known as "The Nation's Kitchen" (*Kuidaore* culture—eat until you drop!). Don't miss crispy *Takoyaki* (octopus balls) in Dotonbori and *Okonomiyaki* savory cabbage pancakes.\n• **Kyoto**: Zen Buddhist vegetarian *Shojin Ryori*, multi-course seasonal *Kaiseki*, and green tea parfaits in Gion.`;
-  }
-
-  if (q.includes('biryani') || q.includes('curry') || q.includes('india') || q.includes('pakistan')) {
-    return `🥘 **The Art of Authentic Biryani & Spices**\n\nBiryani is built on the *dum* cooking technique—slow-steaming fragrant aged basmati rice and marinated meat in a sealed heavy pot.\n\n• **Hyderabadi Dum Biryani**: Raw marinated meat cooked simultaneously with 70% parboiled rice, saffron milk, caramelized onions (*birista*), and fresh mint.\n• **Kolkata Style**: Known for the fragrant inclusion of spiced boiled potatoes and boiled eggs alongside tender mutton.\n• **Key Spices**: Green and black cardamom, star anise, mace (*javitri*), cloves, and fresh kewra (pandanus) water.`;
-  }
-
-  return `🍽️ **SAVORU Culinary Discovery**\n\nExploring "${query}" opens the door to amazing food traditions!\n\n• **Flavor Pairing**: Authentic culinary craft balances umami, acidity, fat, and aroma to bring out natural textures.\n• **SAVORU Feature Tip**: Use the **Explore Map** to view cultural food pins, try the **Food Kuji** for meal suggestions within your budget, or use our **Ingredient Substitution** tool for dietary adjustments.\n\nFeel free to ask for specific recipes, cooking times, regional food secrets, or dietary-friendly adaptations!`;
-}
-
-function getStrictKnowledgeBaseMatch(query: string): string | null {
-  const q = query.toLowerCase();
-  if (
-    q.includes('momo') ||
-    q.includes('ramen') ||
-    q.includes('noodle') ||
-    q.includes('tonkotsu') ||
-    q.includes('shoyu') ||
-    q.includes('sushi') ||
-    q.includes('sashimi') ||
-    q.includes('raw fish') ||
-    q.includes('nigiri') ||
-    q.includes('kuji') ||
-    q.includes('lottery') ||
-    q.includes('substitute') ||
-    q.includes('substitut') ||
-    q.includes('vegan') ||
-    q.includes('gluten') ||
-    q.includes('tokyo') ||
-    q.includes('osaka') ||
-    q.includes('kyoto') ||
-    q.includes('biryani')
-  ) {
-    return getKnowledgeBaseResponse(query);
-  }
-  return null;
-}
-
-// ==========================================
 // AI CHAT ENDPOINT (UNIVERSAL MULTILINGUAL + AUDITING + RATE LIMITING)
 // ==========================================
 app.post(['/api/ai/chat', '/api/ai/chat/'], async (req: Request, res: Response) => {
@@ -1638,41 +1555,16 @@ app.post(['/api/ai/chat', '/api/ai/chat/'], async (req: Request, res: Response) 
     const aiErr =
       error instanceof AiServiceError
         ? error
-        : new AiServiceError(
-            502,
-            'AI_UPSTREAM_ERROR',
-            error?.message || 'SAVORU AI encountered an error while generating a response.'
-          );
+        : new AiServiceError({
+            statusCode: 503,
+            code: 'AI_UPSTREAM_ERROR',
+            category: 'UPSTREAM_ERROR',
+            publicMessage: PUBLIC_AI_UNAVAILABLE_MESSAGE,
+            adminMessage: error?.message || 'Unexpected AI execution error.',
+            retryable: true,
+          });
 
-    if (aiErr.code === 'AI_QUOTA_EXHAUSTED' || aiErr.code === 'AI_NOT_CONFIGURED') {
-      console.warn(`[SAVORU AI] Live Gemini unavailable (${aiErr.code}); returning graceful fallback.`);
-      const fallbackReply = buildAiQuotaFallbackReply(
-        trimmedMessage,
-        getStrictKnowledgeBaseMatch(trimmedMessage),
-        aiErr.code
-      );
-      db.addAiLog({
-        userId: userId || undefined,
-        promptSnippet: trimmedMessage.slice(0, 60),
-        model: `${activeModel} (fallback)`,
-        status: 'error',
-        latencyMs,
-        tokensUsed: 0,
-        estimatedCostUsd: 0,
-        errorMessage: aiErr.code,
-      });
-      await db.flush();
-      return res.json({
-        reply: fallbackReply,
-        model: 'savoru-offline-guide',
-        sources: [],
-        latencyMs,
-        quotaExhausted: true,
-        noticeCode: aiErr.code,
-      });
-    }
-
-    console.warn('[SAVORU AI] Upstream warning:', aiErr.code, aiErr.message);
+    console.warn('[SAVORU AI] Request failed:', aiErr.category, aiErr.adminMessage || aiErr.message);
 
     db.addAiLog({
       userId: userId || undefined,
@@ -1682,13 +1574,14 @@ app.post(['/api/ai/chat', '/api/ai/chat/'], async (req: Request, res: Response) 
       latencyMs,
       tokensUsed: 0,
       estimatedCostUsd: 0,
-      errorMessage: aiErr.rawMessage || aiErr.message,
+      errorMessage: `${aiErr.category}: ${aiErr.adminMessage || aiErr.message}`.slice(0, 240),
     });
 
     await db.flush();
-    return res.status(aiErr.statusCode).json({
-      error: aiErr.message,
-      code: aiErr.code,
+    return res.status(aiErr.statusCode === 429 ? 429 : 503).json({
+      error: PUBLIC_AI_UNAVAILABLE_MESSAGE,
+      code: 'AI_UNAVAILABLE',
+      retryable: aiErr.retryable,
     });
   }
 });
@@ -1751,39 +1644,27 @@ app.delete(['/api/ai/conversations', '/api/ai/conversations/'], requireAuth, asy
 // ==========================================
 app.post(['/api/ai/nutrition', '/api/ai/nutrition/'], async (req: Request, res: Response) => {
   try {
-    const { recipeData } = req.body;
-    const dishName = recipeData?.dish || recipeData?.name || 'Cultural Dish';
-    const description = recipeData?.description || '';
+    const { recipeData, bypassCooldown } = req.body || {};
+    const dishName = String(recipeData?.dish || recipeData?.name || 'Cultural Dish').slice(0, 120);
+    const description = String(recipeData?.description || '').slice(0, 500);
 
-    if (aiClient && isGeminiAvailable()) {
-      const prompt = `Estimate nutritional breakdown for a typical single serving of the following food:
-Dish: "${dishName}"
-Details: "${description}"
+    const nutrition = await estimateDishNutrition({
+      dishName,
+      description,
+      bypassCooldown: Boolean(bypassCooldown),
+    });
 
-Respond ONLY with valid JSON in this exact structure:
-{"calories": number, "protein": number, "carbs": number, "fat": number}`;
-
-      const response = await aiClient.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-        },
-      });
-
-      const parsed = JSON.parse(response.text || '{}');
-      return res.json({
-        calories: Number(parsed.calories) || 450,
-        protein: Number(parsed.protein) || 22,
-        carbs: Number(parsed.carbs) || 50,
-        fat: Number(parsed.fat) || 16,
-      });
+    return res.json(nutrition);
+  } catch (err: any) {
+    const aiErr = err instanceof AiServiceError ? err : null;
+    if (aiErr) {
+      console.warn('[SAVORU Nutrition AI] Unavailable:', aiErr.category);
     }
-
-    return res.json({ calories: 480, protein: 24, carbs: 52, fat: 18 });
-  } catch (err) {
-    if (isGeminiQuotaError(err)) markGeminiCooldown(30);
-    return res.json({ calories: 490, protein: 20, carbs: 54, fat: 18 });
+    return res.status(503).json({
+      unavailable: true,
+      error: PUBLIC_AI_UNAVAILABLE_MESSAGE,
+      retryable: aiErr ? aiErr.retryable : true,
+    });
   }
 });
 
@@ -1997,6 +1878,20 @@ app.get(['/api/languages', '/api/languages/'], (req: Request, res: Response) => 
 
 app.post(['/api/translate', '/api/translate/'], async (req: Request, res: Response) => {
   try {
+    const activeUser = await getOptionalActiveUser(req);
+    const rateKey = activeUser?.id
+      ? `user:${activeUser.id}`
+      : `ip:${req.ip || req.socket.remoteAddress || 'anon'}`;
+    const rateCheck = checkTranslationRateLimit(rateKey);
+    if (!rateCheck.allowed) {
+      res.setHeader('Retry-After', String(rateCheck.retryAfterSeconds));
+      return res.status(429).json({
+        error: `Too many translation requests. Please wait ${rateCheck.retryAfterSeconds} seconds and try again.`,
+        code: 'RATE_LIMITED',
+        retryAfterSeconds: rateCheck.retryAfterSeconds,
+      });
+    }
+
     const { text, texts, targetLang, sourceLang } = req.body || {};
     const target = typeof targetLang === 'string' ? targetLang.trim() : '';
     if (!target || !isValidWorldwideLanguageCode(target)) {
@@ -2019,11 +1914,19 @@ app.post(['/api/translate', '/api/translate/'], async (req: Request, res: Respon
       sourceLang: typeof sourceLang === 'string' ? sourceLang : 'auto',
     });
 
+    if (result.allFailed) {
+      return res.status(502).json({
+        error: 'Translation service is temporarily unavailable. Please try again.',
+        code: 'TRANSLATION_UNAVAILABLE',
+      });
+    }
+
     const first = result.translations[0];
     return res.json({
       targetLang: result.targetLang,
       translatedText: first?.translated ?? '',
-      detectedSourceLang: first?.detectedSourceLang ?? 'auto',
+      detectedSourceLang: result.detectedSourceLang ?? first?.detectedSourceLang ?? 'auto',
+      alreadyInTargetLang: result.alreadyInTargetLang,
       cached: Boolean(first?.cached),
       translations: result.translations,
     });

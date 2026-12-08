@@ -169,7 +169,12 @@
     "reportReasonPlaceholder": "ระบุเหตุผลที่โพสต์นี้ละเมิดแนวทางชุมชน...",
     "reportSubmitted": "ส่งรายงานแล้ว ขอบคุณที่ช่วยดูแลความปลอดภัยให้ SAVORU",
     "signInToInteract": "กรุณาเข้าสู่ระบบเพื่อกดถูกใจหรือแสดงความคิดเห็น",
-    "globalPostsCount": "{{count}} โพสต์ทั่วโลก • เลือกเมืองหรือประเทศด้านบนเพื่อดูสถานที่ใกล้เคียง"
+    "globalPostsCount": "{{count}} โพสต์ทั่วโลก • เลือกเมืองหรือประเทศด้านบนเพื่อดูสถานที่ใกล้เคียง",
+    "seeOriginal": "ดูต้นฉบับ",
+    "seeTranslation": "ดูคำแปล",
+    "alreadyInLanguage": "เป็นภาษาของแอปของคุณอยู่แล้ว",
+    "translationError": "ไม่สามารถแปลได้ในขณะนี้",
+    "retry": "ลองอีกครั้ง"
   },
   "postDetail": {
     "notFound": "ไม่พบโพสต์",
@@ -326,7 +331,18 @@
     "inputPlaceholder": "พิมพ์คำถามของคุณในภาษาใดก็ได้...",
     "send": "ส่ง",
     "thinking": "SAVORU AI กำลังคิดคำตอบ...",
-    "freeRemaining": "เหลือสิทธิ์ปรึกษา AI ฟรี {{count}} ครั้ง"
+    "freeRemaining": "เหลือสิทธิ์ปรึกษา AI ฟรี {{count}} ครั้ง",
+    "unavailableTitle": "ผู้ช่วย AI ไม่พร้อมใช้งานชั่วคราว",
+    "unavailableMessage": "คำตอบจาก AI ไม่พร้อมใช้งานชั่วคราว โปรดลองอีกครั้งในภายหลัง ฟีเจอร์อื่นๆ ของ SAVORU ยังใช้งานได้ตามปกติ",
+    "rateLimitedMessage": "มีคำขอมากเกินไปในขณะนี้ โปรดรอสักครู่แล้วลองใหม่อีกครั้ง",
+    "retry": "ลองอีกครั้ง",
+    "retrying": "กำลังลองใหม่...",
+    "otherFeaturesLabel": "ใช้งานฟีเจอร์อื่นได้เลย:",
+    "exploreMapLink": "แผนที่โลก",
+    "foodKujiLink": "ฟู้ดคุจิ",
+    "mealPlannerLink": "วางแผนมื้ออาหาร",
+    "nutritionEstimateBtn": "ประเมินข้อมูลโภชนาการ",
+    "nutritionEstimating": "กำลังประเมินโภชนาการ..."
   },
   "planner": {
     "title": "วางแผนเมนูอาหารรายสัปดาห์",

@@ -1,19 +1,50 @@
 import { useState, useEffect } from 'react';
 import {
-  Sparkles,
   Sliders,
   Save,
   CheckCircle,
-  AlertCircle,
+  AlertTriangle,
   Cpu,
   Clock,
   ShieldCheck,
   ChevronLeft,
   ChevronRight,
   RefreshCw,
-  Search
+  Activity,
+  Wifi,
+  WifiOff,
+  Loader2,
 } from 'lucide-react';
 import { adminApi } from '../../services/adminApi';
+
+interface AdminAiDiagnostics {
+  provider: 'gemini';
+  activeModel: string;
+  keyConfigured: boolean;
+  configuredFallbackProvider: {
+    configured: boolean;
+    providerName: string | null;
+    model: string | null;
+  };
+  serviceStatus: 'operational' | 'temporarily_unavailable' | 'unconfigured';
+  connectionStatus: 'healthy' | 'degraded' | 'unavailable' | 'unconfigured' | 'untested';
+  recoveryStatus: 'operational' | 'awaiting_recovery' | 'recovering' | 'recovered' | 'untested';
+  cooldownActive: boolean;
+  cooldownUntil: string | null;
+  cooldownReason: string | null;
+  lastSuccessfulAt: string | null;
+  lastErrorAt: string | null;
+  lastErrorCategory: string | null;
+  lastErrorHttpStatus: number | null;
+  lastErrorSummary: string | null;
+  lastRecoveryProbeAt: string | null;
+  stats: {
+    totalRequests: number;
+    successCount: number;
+    errorCount: number;
+    cacheHits: number;
+  };
+}
 
 export default function AdminAiView() {
   const [config, setConfig] = useState({
@@ -24,7 +55,10 @@ export default function AdminAiView() {
     dailyAiLimitPerUser: 50,
   });
   const [hasApiKey, setHasApiKey] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<AdminAiDiagnostics | null>(null);
   const [configLoading, setConfigLoading] = useState(true);
+  const [probeLoading, setProbeLoading] = useState(false);
+  const [probeNotice, setProbeNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveLoading, setSaveLoading] = useState(false);
 
@@ -34,16 +68,61 @@ export default function AdminAiView() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [logsLoading, setLogsLoading] = useState(true);
 
-  const fetchConfig = async () => {
+  const fetchConfigAndStatus = async () => {
     setConfigLoading(true);
     try {
       const res = await adminApi.getAiConfig();
       setConfig(res.data.config);
       setHasApiKey(res.data.hasApiKey);
+      if (res.data.diagnostics) {
+        setDiagnostics(res.data.diagnostics);
+      }
     } catch (err) {
       console.error('Failed to load AI config:', err);
     } finally {
       setConfigLoading(false);
+    }
+  };
+
+  const refreshStatusOnly = async () => {
+    try {
+      const res = await adminApi.getAiStatus();
+      if (res.data?.diagnostics) {
+        setDiagnostics(res.data.diagnostics);
+      }
+    } catch (err) {
+      console.error('Failed to refresh AI status:', err);
+    }
+  };
+
+  const handleTestRecovery = async () => {
+    setProbeLoading(true);
+    setProbeNotice(null);
+    try {
+      const res = await adminApi.testAiRecovery();
+      const ok = Boolean(res.data?.ok);
+      if (res.data?.diagnostics) {
+        setDiagnostics(res.data.diagnostics);
+      }
+      setProbeNotice(
+        ok
+          ? {
+              ok: true,
+              text: `Live Gemini API connection verified (${res.data?.latencyMs || 0}ms). AI service is operational.`,
+            }
+          : {
+              ok: false,
+              text: `Gemini probe failed (${res.data?.diagnostics?.lastErrorCategory || 'ERROR'}). Credits/connectivity not yet restored.`,
+            }
+      );
+      await fetchLogs(1);
+    } catch (err: any) {
+      setProbeNotice({
+        ok: false,
+        text: err.response?.data?.error || 'Could not complete live Gemini connection probe.',
+      });
+    } finally {
+      setProbeLoading(false);
     }
   };
 
@@ -61,7 +140,10 @@ export default function AdminAiView() {
   };
 
   useEffect(() => {
-    fetchConfig();
+    fetchConfigAndStatus();
+  }, []);
+
+  useEffect(() => {
     fetchLogs(1);
   }, [statusFilter]);
 
@@ -74,12 +156,38 @@ export default function AdminAiView() {
       await adminApi.updateAiConfig(config);
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
+      await refreshStatusOnly();
     } catch (err: any) {
-      alert(err.response?.data?.error || 'Failed to update AI configuration.');
+      console.error(err);
     } finally {
       setSaveLoading(false);
     }
   };
+
+  const formatTs = (iso?: string | null) => {
+    if (!iso) return 'Never';
+    try {
+      return new Date(iso).toLocaleString();
+    } catch {
+      return iso;
+    }
+  };
+
+  const serviceBadgeClass =
+    diagnostics?.serviceStatus === 'operational'
+      ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40'
+      : diagnostics?.serviceStatus === 'unconfigured'
+      ? 'bg-slate-800 text-slate-300 border-slate-600'
+      : 'bg-amber-950/80 text-amber-300 border-amber-500/40';
+
+  const connectionBadgeClass =
+    diagnostics?.connectionStatus === 'healthy'
+      ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40'
+      : diagnostics?.connectionStatus === 'degraded'
+      ? 'bg-amber-950/80 text-amber-300 border-amber-500/40'
+      : diagnostics?.connectionStatus === 'unavailable'
+      ? 'bg-rose-950/80 text-rose-300 border-rose-500/40'
+      : 'bg-slate-800 text-slate-300 border-slate-600';
 
   return (
     <div className="space-y-6">
@@ -90,7 +198,7 @@ export default function AdminAiView() {
             <Cpu size={24} />
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-base font-bold text-white">SAVORU Generative Intelligence Engine</h2>
               <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-cyan-950 text-cyan-300 border border-cyan-500/40">
                 Google GenAI SDK
@@ -102,15 +210,159 @@ export default function AdminAiView() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex items-center gap-2 text-xs flex-wrap">
           <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#09111c] border border-cyan-700/50 text-cyan-300 font-medium">
             <ShieldCheck size={14} className="text-emerald-400" />
             <span>API Keys Secure on Server</span>
           </div>
-          <span className="text-[11px] px-2.5 py-1.5 rounded-xl bg-emerald-950/80 text-emerald-400 border border-emerald-500/30 font-bold">
-            {hasApiKey ? 'Key Injected' : 'Missing API Key'}
+          <span
+            className={`text-[11px] px-2.5 py-1.5 rounded-xl border font-bold ${
+              hasApiKey
+                ? 'bg-emerald-950/80 text-emerald-400 border-emerald-500/30'
+                : 'bg-rose-950/80 text-rose-400 border-rose-500/30'
+            }`}
+          >
+            {hasApiKey ? 'Key Configured' : 'Missing API Key'}
           </span>
         </div>
+      </div>
+
+      {/* Admin-Only AI Service Status & Recovery Diagnostics */}
+      <div className="p-5 sm:p-6 bg-[#161f30] border border-gray-800 rounded-2xl shadow-lg space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-800 pb-4">
+          <div>
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Activity size={16} className="text-emerald-400" />
+              <span>AI Service Status & Admin Diagnostics</span>
+            </h3>
+            <p className="text-xs text-gray-400 mt-0.5">
+              Restricted to administrators. End users never see internal billing, quota, or key errors.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={refreshStatusOnly}
+              disabled={probeLoading}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-700 hover:bg-gray-800 text-xs font-semibold text-gray-300 transition"
+            >
+              <RefreshCw size={13} />
+              <span>Refresh</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleTestRecovery}
+              disabled={probeLoading}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition disabled:opacity-50"
+            >
+              {probeLoading ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : (
+                <Wifi size={13} />
+              )}
+              <span>{probeLoading ? 'Testing Connection...' : 'Test Gemini Connection & Recovery'}</span>
+            </button>
+          </div>
+        </div>
+
+        {probeNotice && (
+          <div
+            className={`p-3 rounded-xl border text-xs font-medium flex items-center gap-2 ${
+              probeNotice.ok
+                ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+                : 'bg-rose-950/60 border-rose-500/40 text-rose-300'
+            }`}
+          >
+            {probeNotice.ok ? <CheckCircle size={15} /> : <AlertTriangle size={15} />}
+            <span>{probeNotice.text}</span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="p-3.5 rounded-xl bg-[#0f172a] border border-gray-800 space-y-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+              AI Service Status
+            </span>
+            <div>
+              <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-bold capitalize ${serviceBadgeClass}`}>
+                {diagnostics?.serviceStatus === 'operational' ? <Wifi size={12} /> : <WifiOff size={12} />}
+                {(diagnostics?.serviceStatus || 'untested').replace(/_/g, ' ')}
+              </span>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-[#0f172a] border border-gray-800 space-y-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+              Gemini API Connection
+            </span>
+            <div>
+              <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-bold capitalize ${connectionBadgeClass}`}>
+                {diagnostics?.connectionStatus || 'untested'}
+              </span>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-[#0f172a] border border-gray-800 space-y-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+              Recovery Status
+            </span>
+            <p className="text-xs font-bold text-white capitalize">
+              {(diagnostics?.recoveryStatus || 'untested').replace(/_/g, ' ')}
+            </p>
+            <p className="text-[10px] text-gray-400">
+              {diagnostics?.cooldownActive
+                ? `Circuit breaker until ${new Date(diagnostics.cooldownUntil || '').toLocaleTimeString()}`
+                : 'Live probes allowed'}
+            </p>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-[#0f172a] border border-gray-800 space-y-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">
+              Error Category
+            </span>
+            <p className="text-xs font-mono font-bold text-amber-300">
+              {diagnostics?.lastErrorCategory || 'NONE'}
+              {diagnostics?.lastErrorHttpStatus ? ` (${diagnostics.lastErrorHttpStatus})` : ''}
+            </p>
+            <p className="text-[10px] text-gray-400">
+              Fallback provider:{' '}
+              {diagnostics?.configuredFallbackProvider?.configured
+                ? diagnostics.configuredFallbackProvider.providerName
+                : 'Not configured'}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          <div className="p-3 rounded-xl bg-[#0f172a]/70 border border-gray-800/80">
+            <span className="text-[11px] text-gray-500 block">Last Successful AI Request</span>
+            <span className="text-gray-200 font-semibold">{formatTs(diagnostics?.lastSuccessfulAt)}</span>
+          </div>
+          <div className="p-3 rounded-xl bg-[#0f172a]/70 border border-gray-800/80">
+            <span className="text-[11px] text-gray-500 block">Last Error Timestamp</span>
+            <span className="text-gray-200 font-semibold">{formatTs(diagnostics?.lastErrorAt)}</span>
+          </div>
+          <div className="p-3 rounded-xl bg-[#0f172a]/70 border border-gray-800/80">
+            <span className="text-[11px] text-gray-500 block">Runtime Request Counters</span>
+            <span className="text-gray-200 font-semibold font-mono">
+              {diagnostics?.stats.successCount ?? 0} ok / {diagnostics?.stats.errorCount ?? 0} err /{' '}
+              {diagnostics?.stats.cacheHits ?? 0} cached
+            </span>
+          </div>
+        </div>
+
+        {diagnostics?.lastErrorSummary && (
+          <div className="p-3.5 rounded-xl bg-rose-950/30 border border-rose-500/30 space-y-1">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-rose-300">
+              <AlertTriangle size={14} />
+              <span>Latest Upstream / Billing / Quota Diagnostic (Admin Only)</span>
+            </div>
+            <p className="text-xs font-mono text-rose-200/90 break-words">
+              {diagnostics.lastErrorSummary}
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Configuration Form */}
@@ -217,7 +469,7 @@ export default function AdminAiView() {
               <Clock size={16} className="text-amber-400" />
               <span>Real-Time Request & Latency Log</span>
             </h3>
-            <p className="text-xs text-gray-400">Auditable trace of model execution, token counts, and cost</p>
+            <p className="text-xs text-gray-400">Auditable trace of model execution, token counts, and error categories</p>
           </div>
 
           <div className="flex items-center gap-2">

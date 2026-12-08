@@ -169,7 +169,12 @@
     "reportReasonPlaceholder": "Explique por que esta publicação viola as diretrizes...",
     "reportSubmitted": "Denúncia enviada. Obrigado pela colaboração.",
     "signInToInteract": "Inicie sessão para gostar ou comentar.",
-    "globalPostsCount": "{{count}} publicações globais • Selecione uma cidade ou país acima"
+    "globalPostsCount": "{{count}} publicações globais • Selecione uma cidade ou país acima",
+    "seeOriginal": "Ver original",
+    "seeTranslation": "Ver tradução",
+    "alreadyInLanguage": "Já está no idioma do seu app",
+    "translationError": "Não foi possível traduzir agora.",
+    "retry": "Tentar novamente"
   },
   "postDetail": {
     "notFound": "Publicação não encontrada",
@@ -326,7 +331,18 @@
     "inputPlaceholder": "Digite sua pergunta em qualquer idioma...",
     "send": "Enviar",
     "thinking": "SAVORU AI está pensando...",
-    "freeRemaining": "{{count}} consultas IA gratuitas restantes"
+    "freeRemaining": "{{count}} consultas IA gratuitas restantes",
+    "unavailableTitle": "Assistente de IA Temporariamente Indisponível",
+    "unavailableMessage": "As respostas de IA estão temporariamente indisponíveis. Tente novamente mais tarde. Outros recursos do SAVORU continuam disponíveis.",
+    "rateLimitedMessage": "Muitas solicitações no momento. Aguarde um instante e tente novamente.",
+    "retry": "Tentar novamente",
+    "retrying": "Tentando novamente...",
+    "otherFeaturesLabel": "Explore agora:",
+    "exploreMapLink": "Mapa Mundial",
+    "foodKujiLink": "Food Kuji",
+    "mealPlannerLink": "Planejador",
+    "nutritionEstimateBtn": "Estimar Nutrição",
+    "nutritionEstimating": "Estimando nutrição..."
   },
   "planner": {
     "title": "Planeador Semanal de Refeições",

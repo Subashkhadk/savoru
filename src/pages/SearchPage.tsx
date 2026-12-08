@@ -12,6 +12,9 @@ import {
   Navigation,
   Loader2,
   Globe,
+  Languages,
+  RotateCcw,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   discoveryService,
@@ -23,6 +26,8 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useLocationContext } from '../context/LocationContext';
 import { useLanguage } from '../context/LanguageContext';
+import { useContentTranslation } from '../hooks/useContentTranslation';
+import { TranslateActionBar } from '../components/TranslateControl';
 import FoodCard from '../components/FoodCard';
 
 const EXAMPLE_GLOBAL_QUERIES = [
@@ -208,7 +213,7 @@ export default function SearchPage() {
                 {destination.flag} {destination.name}
               </h2>
               {overview?.summary && (
-                <p className="text-xs text-gray-200 line-clamp-2 max-w-2xl leading-relaxed">{overview.summary}</p>
+                <DestinationSummaryWithTranslation summary={overview.summary} />
               )}
             </div>
           </div>
@@ -258,15 +263,11 @@ export default function SearchPage() {
                     {food.dishType}
                   </span>
                 </div>
-                <div className="p-4 space-y-1">
-                  <h4 className="font-extrabold text-sm text-gray-900 group-hover:text-[var(--color-brand-primary)]">
-                    {food.englishName}
-                  </h4>
-                  {food.localName && food.localName !== food.englishName && (
-                    <p className="text-xs font-semibold text-amber-700">{food.localName}</p>
-                  )}
-                  <p className="text-xs text-gray-500 line-clamp-2">{food.shortDescription}</p>
-                </div>
+                <SearchFamousDishBody
+                  englishName={food.englishName}
+                  localName={food.localName}
+                  shortDescription={food.shortDescription}
+                />
               </Link>
             ))}
           </div>
@@ -444,3 +445,130 @@ export default function SearchPage() {
     </div>
   );
 }
+
+function DestinationSummaryWithTranslation({ summary }: { summary: string }) {
+  const { t } = useTranslation();
+  const inputs = React.useMemo(() => [summary], [summary]);
+  const {
+    status,
+    isShowingTranslated,
+    translatedTexts,
+    displayTargetLangName,
+    errorMsg,
+    triggerTranslate,
+  } = useContentTranslation(inputs);
+
+  return (
+    <div className="space-y-1.5 max-w-2xl">
+      <p
+        dir="auto"
+        className={`text-xs text-gray-200 leading-relaxed break-words ${
+          isShowingTranslated ? 'whitespace-pre-line' : 'line-clamp-2'
+        }`}
+      >
+        {isShowingTranslated ? translatedTexts[0] : summary}
+      </p>
+
+      {status === 'same_language' ? (
+        <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-200">
+          <CheckCircle2 size={11} className="flex-shrink-0" />
+          <span>{t('feed.alreadyInLanguage', 'Already in your app language')}</span>
+        </div>
+      ) : status === 'error' ? (
+        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          <span className="text-rose-200 font-medium">
+            {errorMsg || t('feed.translationError', 'Could not translate right now.')}
+          </span>
+          <button
+            type="button"
+            onClick={triggerTranslate}
+            className="inline-flex items-center gap-1 font-bold text-amber-300 hover:underline"
+          >
+            <RotateCcw size={11} />
+            <span>{t('feed.retry', 'Retry')}</span>
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <button
+            type="button"
+            onClick={triggerTranslate}
+            disabled={status === 'loading'}
+            className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-300 hover:underline disabled:opacity-60 transition"
+          >
+            {status === 'loading' ? (
+              <Loader2 size={11} className="animate-spin flex-shrink-0" />
+            ) : (
+              <Languages size={11} className="flex-shrink-0" />
+            )}
+            <span>
+              {status === 'loading'
+                ? t('feed.translating', 'Translating...')
+                : status === 'translated'
+                ? isShowingTranslated
+                  ? t('feed.seeOriginal', 'See Original')
+                  : t('feed.seeTranslation', 'See Translation')
+                : t('feed.translate', 'Translate')}
+            </span>
+          </button>
+          {status === 'translated' && isShowingTranslated && (
+            <span className="text-[11px] text-emerald-200 font-medium">
+              • {t('feed.translatedTo', { lang: displayTargetLangName })}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SearchFamousDishBody({
+  englishName,
+  localName,
+  shortDescription,
+}: {
+  englishName: string;
+  localName?: string;
+  shortDescription: string;
+}) {
+  const inputs = React.useMemo(
+    () => [englishName, shortDescription],
+    [englishName, shortDescription]
+  );
+  const {
+    status,
+    isShowingTranslated,
+    translatedTexts,
+    displayTargetLangName,
+    errorMsg,
+    triggerTranslate,
+  } = useContentTranslation(inputs);
+
+  return (
+    <div className="p-4 space-y-1.5">
+      <h4 dir="auto" className="font-extrabold text-sm text-gray-900 group-hover:text-[var(--color-brand-primary)] break-words">
+        {isShowingTranslated ? translatedTexts[0] : englishName}
+      </h4>
+      {localName && localName !== englishName && (
+        <p className="text-xs font-semibold text-amber-700">{localName}</p>
+      )}
+      <p
+        dir="auto"
+        className={`text-xs text-gray-500 break-words ${
+          isShowingTranslated ? 'whitespace-pre-line leading-relaxed' : 'line-clamp-2'
+        }`}
+      >
+        {isShowingTranslated ? translatedTexts[1] : shortDescription}
+      </p>
+      <TranslateActionBar
+        status={status}
+        isShowingTranslated={isShowingTranslated}
+        displayTargetLangName={displayTargetLangName}
+        errorMsg={errorMsg}
+        onTrigger={triggerTranslate}
+        compact
+      />
+    </div>
+  );
+}
+

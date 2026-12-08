@@ -1,7 +1,9 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import FoodCard from '../components/FoodCard';
 import CulinaryQuiz from '../components/CulinaryQuiz';
 import LocationSelectorBar from '../components/LocationSelectorBar';
+import { TranslateActionBar, TranslatableTextBlock } from '../components/TranslateControl';
+import { useContentTranslation } from '../hooks/useContentTranslation';
 import { FoodCardSkeleton } from '../components/Skeletons';
 import {
   Compass,
@@ -484,15 +486,11 @@ export default function HomePage() {
                     </span>
                   </div>
                   <div className="p-4 space-y-1.5 flex-1 flex flex-col justify-between">
-                    <div>
-                      <h4 className="font-extrabold text-sm sm:text-base text-gray-900 group-hover:text-[var(--color-brand-primary)] transition">
-                        {food.englishName}
-                      </h4>
-                      {food.localName && food.localName !== food.englishName && (
-                        <p className="text-xs font-semibold text-amber-700">{food.localName}</p>
-                      )}
-                      <p className="text-xs text-gray-500 line-clamp-2 mt-1">{food.shortDescription}</p>
-                    </div>
+                    <FamousDishCardBody
+                      englishName={food.englishName}
+                      localName={food.localName}
+                      shortDescription={food.shortDescription}
+                    />
                     <div className="pt-2 text-[11px] font-bold text-[var(--color-brand-primary)]">
                       {t('explore.viewFoodDetails')} →
                     </div>
@@ -733,8 +731,12 @@ export default function HomePage() {
                     <span>{evt.category}</span>
                     <span>{formatDate(evt.date)}</span>
                   </div>
-                  <h4 className="font-extrabold text-sm text-gray-900">{evt.title}</h4>
-                  <p className="text-xs text-gray-600 line-clamp-2">{evt.description}</p>
+                  <TranslatableTextBlock
+                    text={evt.title}
+                    secondaryText={evt.description}
+                    textClassName="font-extrabold text-sm text-gray-900 leading-snug break-words"
+                    secondaryClassName="text-xs text-gray-600 leading-relaxed break-words whitespace-pre-line"
+                  />
                   <div className="flex items-center gap-1 text-[11px] text-gray-500">
                     <MapPin size={12} />
                     <span>{evt.location}</span>
@@ -775,20 +777,120 @@ export default function HomePage() {
             {qaItems.map((qa) => {
               const open = openQaId === qa.id;
               return (
-                <div key={qa.id} className="py-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setOpenQaId(open ? null : qa.id)}
-                    className="w-full flex items-center justify-between text-left gap-2 py-1"
-                  >
-                    <span className="text-sm font-bold text-gray-900">{qa.question}</span>
-                    {open ? <ChevronUp size={16} className="text-gray-400" /> : <ChevronDown size={16} className="text-gray-400" />}
-                  </button>
-                  {open && <p className="text-xs text-gray-600 mt-1.5 leading-relaxed">{qa.answer}</p>}
-                </div>
+                <QaAccordionItem
+                  key={qa.id}
+                  question={qa.question}
+                  answer={qa.answer}
+                  isOpen={open}
+                  onToggle={() => setOpenQaId(open ? null : qa.id)}
+                />
               );
             })}
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FamousDishCardBody({
+  englishName,
+  localName,
+  shortDescription,
+}: {
+  englishName: string;
+  localName?: string;
+  shortDescription: string;
+}) {
+  const inputs = React.useMemo(
+    () => [englishName, shortDescription],
+    [englishName, shortDescription]
+  );
+  const {
+    status,
+    isShowingTranslated,
+    translatedTexts,
+    displayTargetLangName,
+    errorMsg,
+    triggerTranslate,
+  } = useContentTranslation(inputs);
+
+  return (
+    <div className="space-y-1.5">
+      <h4 dir="auto" className="font-extrabold text-sm sm:text-base text-gray-900 group-hover:text-[var(--color-brand-primary)] transition break-words">
+        {isShowingTranslated ? translatedTexts[0] : englishName}
+      </h4>
+      {localName && localName !== englishName && (
+        <p className="text-xs font-semibold text-amber-700">{localName}</p>
+      )}
+      <p
+        dir="auto"
+        className={`text-xs text-gray-500 mt-1 break-words ${isShowingTranslated ? 'whitespace-pre-line leading-relaxed' : 'line-clamp-2'}`}
+      >
+        {isShowingTranslated ? translatedTexts[1] : shortDescription}
+      </p>
+      <TranslateActionBar
+        status={status}
+        isShowingTranslated={isShowingTranslated}
+        displayTargetLangName={displayTargetLangName}
+        errorMsg={errorMsg}
+        onTrigger={triggerTranslate}
+        compact
+      />
+    </div>
+  );
+}
+
+function QaAccordionItem({
+  question,
+  answer,
+  isOpen,
+  onToggle,
+}: {
+  question: string;
+  answer: string;
+  isOpen: boolean;
+  onToggle: () => void;
+}) {
+  const inputs = React.useMemo(() => [question, answer], [question, answer]);
+  const {
+    status,
+    isShowingTranslated,
+    translatedTexts,
+    displayTargetLangName,
+    errorMsg,
+    triggerTranslate,
+  } = useContentTranslation(inputs);
+
+  return (
+    <div className="py-2.5">
+      <button
+        type="button"
+        onClick={onToggle}
+        className="w-full flex items-center justify-between text-left gap-2 py-1"
+      >
+        <span dir="auto" className="text-sm font-bold text-gray-900 break-words">
+          {isShowingTranslated ? translatedTexts[0] : question}
+        </span>
+        {isOpen ? (
+          <ChevronUp size={16} className="text-gray-400 flex-shrink-0" />
+        ) : (
+          <ChevronDown size={16} className="text-gray-400 flex-shrink-0" />
+        )}
+      </button>
+      {isOpen && (
+        <div className="mt-1.5 space-y-2">
+          <p dir="auto" className="text-xs text-gray-600 leading-relaxed whitespace-pre-line break-words">
+            {isShowingTranslated ? translatedTexts[1] : answer}
+          </p>
+          <TranslateActionBar
+            status={status}
+            isShowingTranslated={isShowingTranslated}
+            displayTargetLangName={displayTargetLangName}
+            errorMsg={errorMsg}
+            onTrigger={triggerTranslate}
+            compact
+          />
         </div>
       )}
     </div>

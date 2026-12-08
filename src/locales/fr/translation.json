@@ -169,7 +169,12 @@
     "reportReasonPlaceholder": "Expliquez pourquoi cette publication enfreint les règles...",
     "reportSubmitted": "Signalement envoyé. Merci de préserver la sécurité de SAVORU.",
     "signInToInteract": "Connectez-vous pour aimer ou commenter.",
-    "globalPostsCount": "{{count}} publications mondiales • Choisissez une ville ou un pays ci-dessus"
+    "globalPostsCount": "{{count}} publications mondiales • Choisissez une ville ou un pays ci-dessus",
+    "seeOriginal": "Voir l'original",
+    "seeTranslation": "Voir la traduction",
+    "alreadyInLanguage": "Déjà dans la langue de votre application",
+    "translationError": "Impossible de traduire pour le moment.",
+    "retry": "Réessayer"
   },
   "postDetail": {
     "notFound": "Publication introuvable",
@@ -326,7 +331,18 @@
     "inputPlaceholder": "Posez votre question dans la langue de votre choix...",
     "send": "Envoyer",
     "thinking": "SAVORU AI réfléchit...",
-    "freeRemaining": "{{count}} consultations IA gratuites restantes"
+    "freeRemaining": "{{count}} consultations IA gratuites restantes",
+    "unavailableTitle": "Assistant IA temporairement indisponible",
+    "unavailableMessage": "Les réponses de l'IA sont temporairement indisponibles. Veuillez réessayer plus tard. Les autres fonctionnalités de SAVORU restent disponibles.",
+    "rateLimitedMessage": "Trop de requêtes en ce moment. Veuillez patienter un instant et réessayer.",
+    "retry": "Réessayer",
+    "retrying": "Nouvelle tentative...",
+    "otherFeaturesLabel": "Explorer maintenant :",
+    "exploreMapLink": "Carte du monde",
+    "foodKujiLink": "Food Kuji",
+    "mealPlannerLink": "Planificateur",
+    "nutritionEstimateBtn": "Estimer les nutriments",
+    "nutritionEstimating": "Estimation en cours..."
   },
   "planner": {
     "title": "Planificateur de Repas Culturels",

@@ -11,6 +11,8 @@ import {
 import { PRICING_PLANS } from './pricing';
 import { emitSocialEvent } from './realtime';
 import { deleteStoredMedia } from './mediaStorage';
+import { getAdminAiDiagnostics } from './aiDiagnostics';
+import { probeGeminiHealth, resolveActiveModel } from './aiService';
 
 const router = Router();
 
@@ -732,15 +734,60 @@ router.get('/points/overview', requireAdmin, (_req: AuthenticatedRequest, res: R
 // ==========================================
 router.get('/ai/config', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
   const settings = db.getSettings();
+  const activeModel = resolveActiveModel(settings.defaultModel);
   return res.json({
     config: {
-      defaultModel: settings.defaultModel,
+      defaultModel: activeModel,
       temperature: settings.temperature,
       maxOutputTokens: settings.maxOutputTokens,
       systemPrompt: settings.systemPrompt,
       dailyAiLimitPerUser: settings.dailyAiLimitPerUser,
     },
     hasApiKey: !!process.env.GEMINI_API_KEY,
+    diagnostics: getAdminAiDiagnostics(activeModel),
+  });
+});
+
+router.get('/ai/status', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+  const settings = db.getSettings();
+  const activeModel = resolveActiveModel(settings.defaultModel);
+  return res.json({
+    diagnostics: getAdminAiDiagnostics(activeModel),
+  });
+});
+
+router.post('/ai/test-recovery', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  const settings = db.getSettings();
+  const activeModel = resolveActiveModel(settings.defaultModel);
+  const probe = await probeGeminiHealth({ configuredModel: activeModel });
+
+  db.addAiLog({
+    userId: req.user?.id,
+    promptSnippet: '[ADMIN_HEALTH_PROBE] Verify Gemini connectivity',
+    model: activeModel,
+    status: probe.ok ? 'success' : 'error',
+    latencyMs: probe.latencyMs,
+    tokensUsed: probe.ok ? 4 : 0,
+    estimatedCostUsd: 0,
+    ...(probe.ok ? {} : { errorMessage: `${probe.diagnostics.lastErrorCategory}: ${probe.diagnostics.lastErrorSummary}` }),
+  });
+
+  db.addAuditLog({
+    adminId: req.user!.id,
+    adminUsername: req.user!.username,
+    action: 'AI_RECOVERY_PROBE',
+    targetType: 'ai_config',
+    details: probe.ok
+      ? `Gemini live health check succeeded (${probe.latencyMs}ms)`
+      : `Gemini live health check failed (${probe.diagnostics.lastErrorCategory})`,
+    ipAddress: req.ip || req.socket.remoteAddress,
+  });
+
+  await db.flush();
+  return res.json({
+    ok: probe.ok,
+    latencyMs: probe.latencyMs,
+    diagnostics: probe.diagnostics,
   });
 });
 

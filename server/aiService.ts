@@ -1,14 +1,26 @@
-import { GoogleGenAI } from '@google/genai';
+import crypto from 'crypto';
+import { GoogleGenAI, Type } from '@google/genai';
 import { and, desc, eq } from 'drizzle-orm';
 import { pgDb, isCloudSqlConfigured } from '../src/db/index.ts';
 import { aiConversations, StoredAiMessage } from '../src/db/schema.ts';
 import {
+  AiErrorCategory,
+  ClassifiedAiFailure,
+  classifyGeminiFailure,
+  getAdminAiDiagnostics,
+  getConfiguredFallbackProviderInfo,
   isGeminiAvailable,
-  isGeminiQuotaError,
-  markGeminiCooldown,
-} from './discoveryService.ts';
+  markRecoveryProbeAttempt,
+  recordAiCacheHit,
+  recordAiFailure,
+  recordAiRequestStart,
+  recordAiSuccess,
+} from './aiDiagnostics.ts';
 
 export const DEFAULT_AI_MODEL = 'gemini-4-hydrogen';
+
+export const PUBLIC_AI_UNAVAILABLE_MESSAGE =
+  'AI responses are temporarily unavailable. Please try again later. Other SAVORU features are still available.';
 
 const DEPRECATED_MODELS = new Set([
   'gemini-1.5-flash',
@@ -76,8 +88,6 @@ export function buildEffectiveSystemPrompt(adminPrompt?: string): string {
   const runtimeContext = `Current UTC timestamp: ${nowIso}.`;
   const trimmedAdmin = (adminPrompt || '').trim();
 
-  // Replace the old narrow culinary-only default prompt with the universal prompt;
-  // if an admin added custom directives beyond the legacy default, append them cleanly.
   if (
     !trimmedAdmin ||
     trimmedAdmin.startsWith(LEGACY_CULINARY_DEFAULT_PREFIX) ||
@@ -102,10 +112,26 @@ export interface AiSourceLink {
 export interface AiGenerateResult {
   reply: string;
   model: string;
+  provider: string;
   latencyMs: number;
   estimatedTokens: number;
   sources: AiSourceLink[];
+  cached?: boolean;
 }
+
+export interface DishNutritionEstimate {
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  cached?: boolean;
+}
+
+export type AiGenerateContentFn = (request: {
+  model: string;
+  contents: any;
+  config?: Record<string, any>;
+}) => Promise<{ text?: string; candidates?: any[] }>;
 
 export class AiServiceError extends Error {
   statusCode: number;
@@ -114,37 +140,75 @@ export class AiServiceError extends Error {
     | 'AI_QUOTA_EXHAUSTED'
     | 'AI_KEY_INVALID'
     | 'AI_TIMEOUT'
+    | 'AI_NETWORK_ERROR'
+    | 'AI_SERVICE_UNAVAILABLE'
+    | 'AI_EMPTY_RESPONSE'
+    | 'AI_RATE_LIMITED'
     | 'AI_UPSTREAM_ERROR';
-  rawMessage?: string;
+  category: AiErrorCategory;
+  retryable: boolean;
+  adminMessage?: string;
 
-  constructor(
-    statusCode: number,
-    code:
-      | 'AI_NOT_CONFIGURED'
-      | 'AI_QUOTA_EXHAUSTED'
-      | 'AI_KEY_INVALID'
-      | 'AI_TIMEOUT'
-      | 'AI_UPSTREAM_ERROR',
-    message: string,
-    rawMessage?: string
-  ) {
-    super(message);
-    this.statusCode = statusCode;
-    this.code = code;
-    this.rawMessage = rawMessage;
+  constructor(params: {
+    statusCode: number;
+    code: AiServiceError['code'];
+    category: AiErrorCategory;
+    publicMessage: string;
+    adminMessage?: string;
+    retryable?: boolean;
+  }) {
+    super(params.publicMessage);
+    this.statusCode = params.statusCode;
+    this.code = params.code;
+    this.category = params.category;
+    this.adminMessage = params.adminMessage;
+    this.retryable = params.retryable ?? true;
   }
 }
 
-function getAiClient(): GoogleGenAI {
+function mapCategoryToErrorCode(category: AiErrorCategory): AiServiceError['code'] {
+  switch (category) {
+    case 'AI_NOT_CONFIGURED':
+      return 'AI_NOT_CONFIGURED';
+    case 'CREDITS_DEPLETED':
+    case 'QUOTA_EXCEEDED':
+      return 'AI_QUOTA_EXHAUSTED';
+    case 'RATE_LIMITED':
+      return 'AI_RATE_LIMITED';
+    case 'API_KEY_INVALID':
+      return 'AI_KEY_INVALID';
+    case 'TIMEOUT':
+      return 'AI_TIMEOUT';
+    case 'NETWORK_ERROR':
+      return 'AI_NETWORK_ERROR';
+    case 'EMPTY_RESPONSE':
+      return 'AI_EMPTY_RESPONSE';
+    case 'SERVICE_UNAVAILABLE':
+      return 'AI_SERVICE_UNAVAILABLE';
+    default:
+      return 'AI_UPSTREAM_ERROR';
+  }
+}
+
+function buildAiErrorFromClassified(classified: ClassifiedAiFailure): AiServiceError {
+  return new AiServiceError({
+    statusCode: 503,
+    code: mapCategoryToErrorCode(classified.category),
+    category: classified.category,
+    publicMessage: PUBLIC_AI_UNAVAILABLE_MESSAGE,
+    adminMessage: classified.adminSummary,
+    retryable: classified.retryable,
+  });
+}
+
+function getDefaultGeminiGenerateFn(): AiGenerateContentFn {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
-    throw new AiServiceError(
-      503,
-      'AI_NOT_CONFIGURED',
-      'SAVORU AI is not configured yet. Please configure GEMINI_API_KEY in Settings > Secrets.'
+    throw buildAiErrorFromClassified(
+      classifyGeminiFailure({ category: 'AI_NOT_CONFIGURED', code: 'AI_NOT_CONFIGURED' })
     );
   }
-  return new GoogleGenAI({
+  const ai = new GoogleGenAI({
     apiKey,
     httpOptions: {
       headers: {
@@ -152,81 +216,135 @@ function getAiClient(): GoogleGenAI {
       },
     },
   });
+  return (req) => ai.models.generateContent(req);
 }
 
-function classifyGeminiError(err: any): AiServiceError {
-  if (err instanceof AiServiceError) return err;
+/**
+ * Optional future external AI fallback provider configured strictly via environment variables:
+ *   AI_FALLBACK_PROVIDER=custom_http
+ *   AI_FALLBACK_ENDPOINT=https://...
+ *   AI_FALLBACK_API_KEY=...
+ *   AI_FALLBACK_MODEL=...
+ * Never activated unless explicitly configured; never guesses or uses mock responses.
+ */
+async function callConfiguredFallbackProvider(params: {
+  message: string;
+  history: AiChatHistoryItem[];
+  systemInstruction: string;
+  timeoutMs: number;
+}): Promise<{ reply: string; model: string; provider: string } | null> {
+  const info = getConfiguredFallbackProviderInfo();
+  if (!info.configured || !info.providerName) return null;
 
-  const status = Number(err?.status || err?.code || 0);
-  const msg = String(err?.message || err || '');
-  const lower = msg.toLowerCase();
+  const endpoint = (process.env.AI_FALLBACK_ENDPOINT || '').trim();
+  const apiKey = (process.env.AI_FALLBACK_API_KEY || '').trim();
+  if (!endpoint || !apiKey) return null;
 
-  if (
-    lower.includes('timeout') ||
-    lower.includes('aborted') ||
-    err?.name === 'AbortError'
-  ) {
-    return new AiServiceError(
-      504,
-      'AI_TIMEOUT',
-      'SAVORU AI took too long to respond. Please try again.',
-      msg
-    );
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: info.model || 'default',
+        systemInstruction: params.systemInstruction,
+        history: params.history,
+        message: params.message,
+      }),
+      signal: AbortSignal.timeout(Math.min(params.timeoutMs, 25000)),
+    });
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as any;
+    const replyText =
+      (typeof data?.reply === 'string' && data.reply.trim()) ||
+      (typeof data?.choices?.[0]?.message?.content === 'string' &&
+        data.choices[0].message.content.trim()) ||
+      '';
+    if (!replyText) return null;
+    return {
+      reply: replyText,
+      model: String(data?.model || info.model || info.providerName),
+      provider: info.providerName,
+    };
+  } catch {
+    return null;
   }
+}
 
-  if (
-    isGeminiQuotaError(err) ||
-    status === 402 ||
-    status === 429 ||
-    lower.includes('resource_exhausted') ||
-    lower.includes('prepayment credits') ||
-    lower.includes('quota') ||
-    lower.includes('rate limit')
-  ) {
-    markGeminiCooldown(15);
-    return new AiServiceError(
-      status === 402 ? 402 : 429,
-      'AI_QUOTA_EXHAUSTED',
-      'Live Gemini AI credits are currently depleted. Please check your AI Studio billing or try again later.',
-      msg
-    );
+// ==========================================
+// SAFE IN-MEMORY CACHE FOR IDENTICAL STATELESS PROMPTS & NUTRITION
+// ==========================================
+interface CachedChatEntry {
+  expiresAt: number;
+  value: Omit<AiGenerateResult, 'latencyMs' | 'cached'>;
+}
+interface CachedNutritionEntry {
+  expiresAt: number;
+  value: DishNutritionEstimate;
+}
+
+const chatResponseCache = new Map<string, CachedChatEntry>();
+const nutritionCache = new Map<string, CachedNutritionEntry>();
+const CHAT_CACHE_TTL_MS = 10 * 60 * 1000;
+const NUTRITION_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+function makeChatCacheKey(model: string, prompt: string): string {
+  const normalized = prompt.trim().toLowerCase().replace(/\s+/g, ' ');
+  return crypto.createHash('sha256').update(`${model}::${normalized}`).digest('hex').slice(0, 32);
+}
+
+function getCachedChatReply(key: string): CachedChatEntry['value'] | null {
+  const hit = chatResponseCache.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    chatResponseCache.delete(key);
+    return null;
   }
+  return hit.value;
+}
 
-  if (
-    status === 401 ||
-    status === 403 ||
-    lower.includes('api_key_invalid') ||
-    lower.includes('permission_denied') ||
-    lower.includes('api key not valid')
-  ) {
-    return new AiServiceError(
-      502,
-      'AI_KEY_INVALID',
-      'The configured Gemini API key was rejected or lacks permission. Please verify GEMINI_API_KEY in Settings > Secrets.',
-      msg
-    );
+function setCachedChatReply(key: string, value: CachedChatEntry['value']): void {
+  if (chatResponseCache.size >= 200) {
+    const oldest = chatResponseCache.keys().next().value;
+    if (oldest) chatResponseCache.delete(oldest);
   }
+  chatResponseCache.set(key, { expiresAt: Date.now() + CHAT_CACHE_TTL_MS, value });
+}
 
-  return new AiServiceError(
-    502,
-    'AI_UPSTREAM_ERROR',
-    'SAVORU AI encountered a temporary upstream error. Please try again shortly.',
-    msg
-  );
+function makeNutritionCacheKey(dish: string, description: string): string {
+  const normalized = `${dish.trim().toLowerCase()}::${description.trim().toLowerCase()}`;
+  return crypto.createHash('sha256').update(normalized).digest('hex').slice(0, 32);
+}
+
+function getCachedNutrition(key: string): DishNutritionEstimate | null {
+  const hit = nutritionCache.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    nutritionCache.delete(key);
+    return null;
+  }
+  return hit.value;
+}
+
+function setCachedNutrition(key: string, value: DishNutritionEstimate): void {
+  if (nutritionCache.size >= 500) {
+    const oldest = nutritionCache.keys().next().value;
+    if (oldest) nutritionCache.delete(oldest);
+  }
+  nutritionCache.set(key, { expiresAt: Date.now() + NUTRITION_CACHE_TTL_MS, value });
+}
+
+export function _clearAiResponseCachesForTesting(): void {
+  chatResponseCache.clear();
+  nutritionCache.clear();
 }
 
 function isRetryableTransientError(err: any): boolean {
-  const status = Number(err?.status || err?.code || 0);
-  const lower = String(err?.message || '').toLowerCase();
-  if (status === 402 || status === 401 || status === 403 || status === 400) return false;
-  return (
-    status >= 500 ||
-    status === 503 ||
-    lower.includes('econnreset') ||
-    lower.includes('etimedout') ||
-    lower.includes('fetch failed') ||
-    lower.includes('network')
-  );
+  const classified = classifyGeminiFailure(err);
+  // Only auto-retry once for transient 5xx/network hiccups; NEVER auto-retry billing, invalid key, or rate limit errors!
+  return classified.category === 'SERVICE_UNAVAILABLE' || classified.category === 'NETWORK_ERROR';
 }
 
 function isToolUnsupportedError(err: any): boolean {
@@ -269,10 +387,8 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           reject(
-            new AiServiceError(
-              504,
-              'AI_TIMEOUT',
-              'SAVORU AI took too long to respond. Please try again.'
+            buildAiErrorFromClassified(
+              classifyGeminiFailure({ category: 'TIMEOUT', code: 'AI_TIMEOUT', name: 'AbortError' })
             )
           );
         }, timeoutMs);
@@ -291,48 +407,106 @@ export async function generateUniversalAiReply(params: {
   temperature?: number;
   timeoutMs?: number;
   bypassCooldown?: boolean;
+  generateFn?: AiGenerateContentFn;
 }): Promise<AiGenerateResult> {
   const startTime = Date.now();
-  const hasKey = Boolean((process.env.GEMINI_API_KEY || '').trim());
-  if (!hasKey) {
-    throw new AiServiceError(
-      503,
-      'AI_NOT_CONFIGURED',
-      'SAVORU AI is not configured yet. Please configure GEMINI_API_KEY in Settings > Secrets.'
-    );
-  }
-  if (!params.bypassCooldown && !isGeminiAvailable()) {
-    throw new AiServiceError(
-      402,
-      'AI_QUOTA_EXHAUSTED',
-      'Live Gemini AI credits are currently depleted. Please check your AI Studio billing or try again later.'
-    );
-  }
-
-  const ai = getAiClient();
   const model = resolveActiveModel(params.configuredModel);
   const systemInstruction = buildEffectiveSystemPrompt(params.adminSystemPrompt);
   const timeoutMs = params.timeoutMs ?? 35000;
+  const cleanHistory = Array.isArray(params.history)
+    ? params.history.filter((h) => h && typeof h.text === 'string' && h.text.trim().length > 0)
+    : [];
+
+  const isStatelessSingleTurn = cleanHistory.length === 0;
+  const cacheKey = isStatelessSingleTurn ? makeChatCacheKey(model, params.message) : null;
+
+  // Serve real previous cached result only when safe & user didn't explicitly ask to test recovery
+  if (!params.bypassCooldown && cacheKey) {
+    const cachedHit = getCachedChatReply(cacheKey);
+    if (cachedHit) {
+      recordAiCacheHit();
+      return {
+        ...cachedHit,
+        latencyMs: Math.max(1, Date.now() - startTime),
+        cached: true,
+      };
+    }
+  }
+
+  recordAiRequestStart(model);
+
+  const hasKey = Boolean((process.env.GEMINI_API_KEY || '').trim()) || Boolean(params.generateFn);
+  if (!hasKey) {
+    const fallbackOut = await callConfiguredFallbackProvider({
+      message: params.message,
+      history: cleanHistory,
+      systemInstruction,
+      timeoutMs,
+    });
+    if (fallbackOut) {
+      const tokens = Math.max(1, Math.round((params.message.length + fallbackOut.reply.length) / 4));
+      return {
+        reply: fallbackOut.reply,
+        model: fallbackOut.model,
+        provider: fallbackOut.provider,
+        latencyMs: Date.now() - startTime,
+        estimatedTokens: tokens,
+        sources: [],
+      };
+    }
+    const classified = classifyGeminiFailure({
+      category: 'AI_NOT_CONFIGURED',
+      code: 'AI_NOT_CONFIGURED',
+    });
+    recordAiFailure(classified);
+    throw buildAiErrorFromClassified(classified);
+  }
+
+  // Respect brief circuit-breaker cooldown for automated calls unless user explicitly retried
+  if (!params.bypassCooldown && !params.generateFn && !isGeminiAvailable()) {
+    const fallbackOut = await callConfiguredFallbackProvider({
+      message: params.message,
+      history: cleanHistory,
+      systemInstruction,
+      timeoutMs,
+    });
+    if (fallbackOut) {
+      const tokens = Math.max(1, Math.round((params.message.length + fallbackOut.reply.length) / 4));
+      return {
+        reply: fallbackOut.reply,
+        model: fallbackOut.model,
+        provider: fallbackOut.provider,
+        latencyMs: Date.now() - startTime,
+        estimatedTokens: tokens,
+        sources: [],
+      };
+    }
+    const diag = getAdminAiDiagnostics(model);
+    const category = diag.lastErrorCategory || 'QUOTA_EXCEEDED';
+    const classified = classifyGeminiFailure({
+      category,
+      status: diag.lastErrorHttpStatus || 503,
+      message: diag.lastErrorSummary || 'Cooldown active after recent Gemini API error.',
+    });
+    throw buildAiErrorFromClassified(classified);
+  }
+
+  const generateFn = params.generateFn || getDefaultGeminiGenerateFn();
 
   const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
-  if (Array.isArray(params.history)) {
-    const recent = params.history
-      .filter((h) => h && typeof h.text === 'string' && h.text.trim().length > 0)
-      .slice(-20);
-    // Avoid duplicating the current prompt if the client already appended it to history
-    const last = recent[recent.length - 1];
-    const trimmedMessage = params.message.trim();
-    const priorHistory =
-      last && last.sender === 'user' && last.text.trim() === trimmedMessage
-        ? recent.slice(0, -1)
-        : recent;
+  const recent = cleanHistory.slice(-20);
+  const last = recent[recent.length - 1];
+  const trimmedMessage = params.message.trim();
+  const priorHistory =
+    last && last.sender === 'user' && last.text.trim() === trimmedMessage
+      ? recent.slice(0, -1)
+      : recent;
 
-    for (const item of priorHistory) {
-      contents.push({
-        role: item.sender === 'user' ? 'user' : 'model',
-        parts: [{ text: item.text }],
-      });
-    }
+  for (const item of priorHistory) {
+    contents.push({
+      role: item.sender === 'user' ? 'user' : 'model',
+      parts: [{ text: item.text }],
+    });
   }
 
   contents.push({
@@ -341,9 +515,7 @@ export async function generateUniversalAiReply(params: {
   });
 
   const buildConfig = (useSearchGrounding: boolean) => {
-    const cfg: Record<string, any> = {
-      systemInstruction,
-    };
+    const cfg: Record<string, any> = { systemInstruction };
     if (!VALID_GEMINI4_MODELS.has(model) && typeof params.temperature === 'number') {
       cfg.temperature = params.temperature;
     }
@@ -359,7 +531,7 @@ export async function generateUniversalAiReply(params: {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const response = await withTimeout(
-        ai.models.generateContent({
+        generateFn({
           model,
           contents,
           config: buildConfig(useSearchGrounding),
@@ -369,11 +541,13 @@ export async function generateUniversalAiReply(params: {
 
       const text = response?.text?.trim();
       if (!text) {
-        throw new AiServiceError(
-          502,
-          'AI_UPSTREAM_ERROR',
-          'SAVORU AI returned an empty response. Please try rephrasing your question.'
-        );
+        const emptyClassified = classifyGeminiFailure({
+          category: 'EMPTY_RESPONSE',
+          code: 'AI_EMPTY_RESPONSE',
+          message: 'Gemini returned an empty response payload.',
+        });
+        recordAiFailure(emptyClassified);
+        throw buildAiErrorFromClassified(emptyClassified);
       }
 
       const latencyMs = Date.now() - startTime;
@@ -381,101 +555,282 @@ export async function generateUniversalAiReply(params: {
         1,
         Math.round((params.message.length + text.length) / 4)
       );
+      const sources = extractGroundingSources(response);
 
-      return {
+      recordAiSuccess(model);
+
+      const payload: AiGenerateResult = {
         reply: text,
         model,
+        provider: 'gemini',
         latencyMs,
         estimatedTokens,
-        sources: extractGroundingSources(response),
+        sources,
       };
+
+      if (cacheKey) {
+        setCachedChatReply(cacheKey, {
+          reply: payload.reply,
+          model: payload.model,
+          provider: payload.provider,
+          estimatedTokens: payload.estimatedTokens,
+          sources: payload.sources,
+        });
+      }
+
+      return payload;
     } catch (err: any) {
       lastError = err;
+      if (err instanceof AiServiceError) {
+        if (err.category !== 'EMPTY_RESPONSE') {
+          recordAiFailure({
+            category: err.category,
+            httpStatus: err.statusCode,
+            adminSummary: err.adminMessage || err.message,
+            cooldownMinutes: 0,
+            retryable: err.retryable,
+          });
+        }
+        throw err;
+      }
+
       if (useSearchGrounding && isToolUnsupportedError(err)) {
         useSearchGrounding = false;
         continue;
       }
+
       if (attempt === 0 && isRetryableTransientError(err)) {
         await new Promise((r) => setTimeout(r, 600));
         continue;
       }
-      throw classifyGeminiError(err);
+
+      const classified = classifyGeminiFailure(err);
+      recordAiFailure(classified);
+
+      // Optional explicit external provider fallback (only when configured in env vars)
+      const fallbackOut = await callConfiguredFallbackProvider({
+        message: params.message,
+        history: cleanHistory,
+        systemInstruction,
+        timeoutMs,
+      });
+      if (fallbackOut) {
+        const tokens = Math.max(
+          1,
+          Math.round((params.message.length + fallbackOut.reply.length) / 4)
+        );
+        return {
+          reply: fallbackOut.reply,
+          model: fallbackOut.model,
+          provider: fallbackOut.provider,
+          latencyMs: Date.now() - startTime,
+          estimatedTokens: tokens,
+          sources: [],
+        };
+      }
+
+      throw buildAiErrorFromClassified(classified);
     }
   }
 
-  throw classifyGeminiError(lastError);
+  const finalClassified = classifyGeminiFailure(lastError);
+  recordAiFailure(finalClassified);
+  throw buildAiErrorFromClassified(finalClassified);
 }
 
-export function buildAiQuotaFallbackReply(
-  query: string,
-  culinaryMatch: string | null,
-  reason: 'AI_QUOTA_EXHAUSTED' | 'AI_NOT_CONFIGURED' = 'AI_QUOTA_EXHAUSTED'
-): string {
-  if (culinaryMatch) {
-    return (
-      `${culinaryMatch}\n\n---\n` +
-      `ℹ️ *Live Gemini AI generation is currently paused because API prepayment credits are depleted. Showing SAVORU's offline culinary guide.*`
-    );
+export async function estimateDishNutrition(params: {
+  dishName: string;
+  description?: string;
+  bypassCooldown?: boolean;
+  generateFn?: AiGenerateContentFn;
+}): Promise<DishNutritionEstimate> {
+  const dish = (params.dishName || 'Cultural Dish').trim();
+  const description = (params.description || '').trim();
+  const cacheKey = makeNutritionCacheKey(dish, description);
+
+  if (!params.bypassCooldown) {
+    const cached = getCachedNutrition(cacheKey);
+    if (cached) {
+      recordAiCacheHit();
+      return { ...cached, cached: true };
+    }
   }
 
-  const text = query.trim();
-  const isJapanese = /[\u3040-\u30FF]/.test(text);
-  const isDevanagari = /[\u0900-\u097F]/.test(text);
-  const isArabic = /[\u0600-\u06FF]/.test(text);
-  const isKorean = /[\uAC00-\uD7AF]/.test(text);
-  const isChinese = !isJapanese && /[\u4E00-\u9FFF]/.test(text);
-
-  if (isDevanagari) {
-    return (
-      `⚠️ **लाइभ AI सेवा हाल अस्थायी रूपमा रोकिएको छ**\n\n` +
-      `यस प्रोजेक्टको Gemini API क्रेडिट समाप्त भएकाले अहिले सामान्य प्रश्नहरूको लाइभ उत्तर दिन असमर्थ छौं। ` +
-      `कृपया AI Studio मा बिलिङ/क्रेडिट नवीकरण भएपछि **Retry** थिच्नुहोस्।\n\n` +
-      `💡 *अहिले पनि तपाईं **Momo**, **Ramen**, **Sushi**, **Biryani**, **Food Kuji**, **Explore Map**, र **Meal Planner** जस्ता सुविधाहरू प्रयोग गर्न सक्नुहुन्छ।*`
-    );
+  const hasKey = Boolean((process.env.GEMINI_API_KEY || '').trim()) || Boolean(params.generateFn);
+  if (!hasKey) {
+    const classified = classifyGeminiFailure({
+      category: 'AI_NOT_CONFIGURED',
+      code: 'AI_NOT_CONFIGURED',
+    });
+    recordAiFailure(classified);
+    throw buildAiErrorFromClassified(classified);
   }
 
-  if (isJapanese) {
-    return (
-      `⚠️ **現在ライブAI応答を一時停止しています**\n\n` +
-      `このプロジェクトの Gemini API プリペイドクレジットが不足しているため、リアルタイムAI回答を利用できません。` +
-      `AI Studio でクレジット補充後、**Retry** を押して再度お試しください。\n\n` +
-      `💡 *ラーメン、寿司、モモ、フードくじ、世界マップ探索などの機能は引き続きご利用いただけます。*`
-    );
+  if (!params.bypassCooldown && !params.generateFn && !isGeminiAvailable()) {
+    const diag = getAdminAiDiagnostics();
+    const classified = classifyGeminiFailure({
+      category: diag.lastErrorCategory || 'QUOTA_EXCEEDED',
+      status: diag.lastErrorHttpStatus || 503,
+      message: diag.lastErrorSummary || 'Cooldown active after recent Gemini API error.',
+    });
+    throw buildAiErrorFromClassified(classified);
   }
 
-  if (isArabic) {
-    return (
-      `⚠️ **خدمة الذكاء الاصطناعي المباشرة متوقفة مؤقتًا**\n\n` +
-      `نفدت أرصدة Gemini API لهذا المشروع حاليًا. يرجى إعادة شحن الرصيد في AI Studio ثم الضغط على **Retry**.\n\n` +
-      `💡 *لا تزال أدلة الطعام مثل السوشي والرامن والمومو وخريطة العالم متاحة.*`
+  const generateFn = params.generateFn || getDefaultGeminiGenerateFn();
+  const prompt = `Estimate nutritional breakdown for a typical single serving of the following food:
+Dish: "${dish}"
+Details: "${description}"
+
+Respond ONLY with valid JSON with numeric values for calories, protein, carbs, and fat.`;
+
+  try {
+    const response = await withTimeout(
+      generateFn({
+        model: DEFAULT_AI_MODEL,
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              calories: { type: Type.NUMBER },
+              protein: { type: Type.NUMBER },
+              carbs: { type: Type.NUMBER },
+              fat: { type: Type.NUMBER },
+            },
+            required: ['calories', 'protein', 'carbs', 'fat'],
+          },
+        },
+      }),
+      15000
     );
+
+    const rawText = response?.text?.trim();
+    if (!rawText) {
+      const emptyClassified = classifyGeminiFailure({
+        category: 'EMPTY_RESPONSE',
+        code: 'AI_EMPTY_RESPONSE',
+        message: 'Nutrition estimation returned an empty response.',
+      });
+      recordAiFailure(emptyClassified);
+      throw buildAiErrorFromClassified(emptyClassified);
+    }
+
+    const parsed = JSON.parse(rawText);
+    const estimate: DishNutritionEstimate = {
+      calories: Math.max(0, Math.round(Number(parsed?.calories))),
+      protein: Math.max(0, Math.round(Number(parsed?.protein))),
+      carbs: Math.max(0, Math.round(Number(parsed?.carbs))),
+      fat: Math.max(0, Math.round(Number(parsed?.fat))),
+    };
+
+    if (
+      !Number.isFinite(estimate.calories) ||
+      !Number.isFinite(estimate.protein) ||
+      !Number.isFinite(estimate.carbs) ||
+      !Number.isFinite(estimate.fat) ||
+      estimate.calories <= 0
+    ) {
+      const invalidClassified = classifyGeminiFailure({
+        category: 'EMPTY_RESPONSE',
+        code: 'AI_EMPTY_RESPONSE',
+        message: 'Nutrition estimation returned invalid numeric JSON fields.',
+      });
+      recordAiFailure(invalidClassified);
+      throw buildAiErrorFromClassified(invalidClassified);
+    }
+
+    recordAiSuccess(DEFAULT_AI_MODEL);
+    setCachedNutrition(cacheKey, estimate);
+    return estimate;
+  } catch (err: any) {
+    if (err instanceof AiServiceError) {
+      throw err;
+    }
+    const classified = classifyGeminiFailure(err);
+    recordAiFailure(classified);
+    throw buildAiErrorFromClassified(classified);
+  }
+}
+
+/**
+ * Minimal real Gemini connectivity probe used strictly by Admins to verify recovery.
+ * Never fakes recovery if Gemini still rejects the request.
+ */
+export async function probeGeminiHealth(options?: {
+  configuredModel?: string;
+  generateFn?: AiGenerateContentFn;
+}): Promise<{
+  ok: boolean;
+  diagnostics: ReturnType<typeof getAdminAiDiagnostics>;
+  latencyMs: number;
+}> {
+  const start = Date.now();
+  const model = resolveActiveModel(options?.configuredModel);
+  markRecoveryProbeAttempt();
+
+  const hasKey = Boolean((process.env.GEMINI_API_KEY || '').trim()) || Boolean(options?.generateFn);
+  if (!hasKey) {
+    const classified = classifyGeminiFailure({
+      category: 'AI_NOT_CONFIGURED',
+      code: 'AI_NOT_CONFIGURED',
+    });
+    recordAiFailure(classified, { isProbe: true });
+    return {
+      ok: false,
+      diagnostics: getAdminAiDiagnostics(model),
+      latencyMs: Date.now() - start,
+    };
   }
 
-  if (isKorean) {
-    return (
-      `⚠️ **실시간 AI 응답이 일시 중지되었습니다**\n\n` +
-      `현재 프로젝트의 Gemini API 크레딧이 소진되어 실시간 답변을 생성할 수 없습니다. AI Studio에서 크레딧을 충전한 후 **Retry**를 눌러 주세요.`
+  try {
+    const generateFn = options?.generateFn || getDefaultGeminiGenerateFn();
+    const res = await withTimeout(
+      generateFn({
+        model,
+        contents: 'Respond with the single word OK.',
+      }),
+      12000
     );
+    const out = res?.text?.trim();
+    if (!out) {
+      const classified = classifyGeminiFailure({
+        category: 'EMPTY_RESPONSE',
+        code: 'AI_EMPTY_RESPONSE',
+        message: 'Gemini health check returned an empty response.',
+      });
+      recordAiFailure(classified, { isProbe: true });
+      return {
+        ok: false,
+        diagnostics: getAdminAiDiagnostics(model),
+        latencyMs: Date.now() - start,
+      };
+    }
+
+    recordAiSuccess(model);
+    return {
+      ok: true,
+      diagnostics: getAdminAiDiagnostics(model),
+      latencyMs: Date.now() - start,
+    };
+  } catch (err: any) {
+    const classified =
+      err instanceof AiServiceError
+        ? {
+            category: err.category,
+            httpStatus: err.statusCode,
+            adminSummary: err.adminMessage || err.message,
+            cooldownMinutes: 0,
+            retryable: err.retryable,
+          }
+        : classifyGeminiFailure(err);
+    recordAiFailure(classified, { isProbe: true });
+    return {
+      ok: false,
+      diagnostics: getAdminAiDiagnostics(model),
+      latencyMs: Date.now() - start,
+    };
   }
-
-  if (isChinese) {
-    return (
-      `⚠️ **实时 AI 服务暂时暂停**\n\n` +
-      `当前项目的 Gemini API 预付额度已用尽，暂时无法生成实时回答。请在 AI Studio 充值额度后点击 **Retry** 重试。`
-    );
-  }
-
-  const header =
-    reason === 'AI_NOT_CONFIGURED'
-      ? '⚠️ **Live AI Is Not Configured Yet**'
-      : '⚠️ **Live AI Credits Depleted (Temporary Pause)**';
-
-  return (
-    `${header}\n\n` +
-    `Live Gemini AI responses are currently paused because this project's Gemini API prepayment credits are exhausted.\n\n` +
-    `• **To restore full live AI answers**: Add prepayment credits or update your API key in **AI Studio → Billing / Settings**, then click **Retry**.\n` +
-    `• **Available right now**: Ask about **Momo**, **Ramen**, **Sushi**, **Biryani**, **Food Kuji**, **Tokyo/Japan**, or **Ingredient Substitutions**, or browse the **World Map Explorer** and **Meal Planner** without interruption.`
-  );
 }
 
 // ==========================================
@@ -582,7 +937,8 @@ export async function upsertUserAiConversation(
 ): Promise<AiConversationRecord> {
   const now = new Date().toISOString();
   const cleanId = String(payload.id || `session-${Date.now()}`).slice(0, 120);
-  const cleanTitle = String(payload.title || 'New Conversation').trim().slice(0, 120) || 'New Conversation';
+  const cleanTitle =
+    String(payload.title || 'New Conversation').trim().slice(0, 120) || 'New Conversation';
   const cleanMessages = sanitizeStoredMessages(payload.messages);
   const createdAt = payload.createdAt || now;
   const updatedAt = payload.updatedAt || now;
@@ -599,7 +955,11 @@ export async function upsertUserAiConversation(
   }
 
   const existing = await pgDb
-    .select({ id: aiConversations.id, userId: aiConversations.userId, createdAt: aiConversations.createdAt })
+    .select({
+      id: aiConversations.id,
+      userId: aiConversations.userId,
+      createdAt: aiConversations.createdAt,
+    })
     .from(aiConversations)
     .where(eq(aiConversations.id, cleanId))
     .limit(1);

@@ -169,7 +169,12 @@
     "reportReasonPlaceholder": "बताएं कि यह पोस्ट सामुदायिक नियमों का उल्लंघन क्यों करती है...",
     "reportSubmitted": "रिपोर्ट सबमिट हो गई। धन्यवाद।",
     "signInToInteract": "लाइक या टिप्पणी करने के लिए कृपया साइन इन करें।",
-    "globalPostsCount": "{{count}} वैश्विक पोस्ट • स्थानीय स्थानों के लिए ऊपर शहर या देश चुनें"
+    "globalPostsCount": "{{count}} वैश्विक पोस्ट • स्थानीय स्थानों के लिए ऊपर शहर या देश चुनें",
+    "seeOriginal": "मूल देखें",
+    "seeTranslation": "अनुवाद देखें",
+    "alreadyInLanguage": "पहले से ही आपकी ऐप भाषा में है",
+    "translationError": "अभी अनुवाद नहीं हो सका।",
+    "retry": "पुनः प्रयास करें"
   },
   "postDetail": {
     "notFound": "पोस्ट नहीं मिली",
@@ -326,7 +331,18 @@
     "inputPlaceholder": "हिंदी, नेपाली, जापानी, अंग्रेज़ी या किसी भी भाषा में पूछें...",
     "send": "भेजें",
     "thinking": "SAVORU AI सोच रहा है...",
-    "freeRemaining": "{{count}} मुफ़्त AI परामर्श शेष"
+    "freeRemaining": "{{count}} मुफ़्त AI परामर्श शेष",
+    "unavailableTitle": "AI सहायक अस्थायी रूप से अनुपलब्ध है",
+    "unavailableMessage": "AI उत्तर अभी अस्थायी रूप से उपलब्ध नहीं हैं। कृपया बाद में पुनः प्रयास करें। SAVORU की अन्य सुविधाएँ अभी भी उपलब्ध हैं।",
+    "rateLimitedMessage": "अभी बहुत अधिक अनुरोध हैं। कृपया कुछ क्षण रुकें और पुनः प्रयास करें।",
+    "retry": "पुनः प्रयास करें",
+    "retrying": "पुनः प्रयास जारी...",
+    "otherFeaturesLabel": "अभी एक्सप्लोर करें:",
+    "exploreMapLink": "विश्व मानचित्र",
+    "foodKujiLink": "फ़ूड कुजी",
+    "mealPlannerLink": "मील प्लानर",
+    "nutritionEstimateBtn": "पोषण अनुमान देखें",
+    "nutritionEstimating": "पोषण का अनुमान लगाया जा रहा है..."
   },
   "planner": {
     "title": "साप्ताहिक सांस्कृतिक भोजन योजना",

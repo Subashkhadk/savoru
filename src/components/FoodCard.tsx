@@ -17,13 +17,14 @@ import {
   X,
   Check,
   Languages,
-  Loader2,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useSavedRecipes } from '../hooks/useSavedRecipes';
 import { useAuth, useSocialEvent } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
-import { postService, socialService, translationService, SocialPost, PostCommentItem } from '../services/api';
+import { postService, socialService, SocialPost, PostCommentItem } from '../services/api';
+import { useContentTranslation } from '../hooks/useContentTranslation';
+import { TranslateActionBar } from './TranslateControl';
 import NutritionInfo from './NutritionInfo';
 import { getProfilePath, saveFeedScrollPosition } from '../utils/profileLinks';
 
@@ -43,7 +44,7 @@ export default function FoodCard({
   onHashtagClick,
 }: FoodCardProps) {
   const { t } = useTranslation();
-  const { language, languageMeta, formatDate, formatNumber } = useLanguage();
+  const { formatDate, formatNumber } = useLanguage();
   const { user, isAuthenticatedActive, isPendingApproval } = useAuth();
   const { isSaved, toggleSave } = useSavedRecipes();
 
@@ -54,18 +55,18 @@ export default function FoodCard({
   const [activeMediaIdx, setActiveMediaIdx] = useState(0);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
 
-  // On-demand translation state for post & comments
-  const [translatingPost, setTranslatingPost] = useState(false);
-  const [translatedPost, setTranslatedPost] = useState<{
-    dish: string;
-    description: string;
-    targetLang: string;
-  } | null>(null);
-  const [showOriginalPost, setShowOriginalPost] = useState(false);
-  const [translatingCommentId, setTranslatingCommentId] = useState<string | null>(null);
-  const [commentTranslations, setCommentTranslations] = useState<
-    Record<string, { text: string; targetLang: string; showOriginal?: boolean }>
-  >({});
+  const postTranslateInputs = React.useMemo(
+    () => [post.dish, post.description],
+    [post.dish, post.description]
+  );
+  const {
+    status: postTransStatus,
+    isShowingTranslated: isPostTranslated,
+    translatedTexts: translatedPostTexts,
+    displayTargetLangName: postTargetLangName,
+    errorMsg: postTransError,
+    triggerTranslate: handleTranslatePost,
+  } = useContentTranslation(postTranslateInputs);
 
   // Like state
   const [likePending, setLikePending] = useState(false);
@@ -102,15 +103,7 @@ export default function FoodCard({
 
   useEffect(() => {
     setPost(initialPost);
-    setTranslatedPost(null);
-    setShowOriginalPost(false);
   }, [initialPost]);
-
-  useEffect(() => {
-    setTranslatedPost(null);
-    setShowOriginalPost(false);
-    setCommentTranslations({});
-  }, [language]);
 
   useEffect(() => {
     if (isAuthenticatedActive) {
@@ -121,61 +114,6 @@ export default function FoodCard({
   const showToast = (msg: string) => {
     setFeedbackMsg(msg);
     setTimeout(() => setFeedbackMsg(null), 2600);
-  };
-
-  const handleTranslatePost = async () => {
-    if (translatedPost && translatedPost.targetLang === language) {
-      setShowOriginalPost((prev) => !prev);
-      return;
-    }
-    setTranslatingPost(true);
-    try {
-      const res = await translationService.translate({
-        texts: [post.dish, post.description],
-        targetLang: language,
-      });
-      const translations = res.data?.translations || [];
-      setTranslatedPost({
-        dish: translations[0]?.translated || post.dish,
-        description: translations[1]?.translated || post.description,
-        targetLang: language,
-      });
-      setShowOriginalPost(false);
-    } catch {
-      showToast('Unable to translate post right now.');
-    } finally {
-      setTranslatingPost(false);
-    }
-  };
-
-  const handleTranslateComment = async (commentId: string, originalText: string) => {
-    const existing = commentTranslations[commentId];
-    if (existing && existing.targetLang === language) {
-      setCommentTranslations((prev) => ({
-        ...prev,
-        [commentId]: { ...existing, showOriginal: !existing.showOriginal },
-      }));
-      return;
-    }
-    setTranslatingCommentId(commentId);
-    try {
-      const res = await translationService.translate({
-        text: originalText,
-        targetLang: language,
-      });
-      setCommentTranslations((prev) => ({
-        ...prev,
-        [commentId]: {
-          text: res.data?.translatedText || originalText,
-          targetLang: language,
-          showOriginal: false,
-        },
-      }));
-    } catch {
-      showToast('Unable to translate comment right now.');
-    } finally {
-      setTranslatingCommentId(null);
-    }
   };
 
   // Realtime sync for this card's likes, comments, shares, edits
@@ -652,45 +590,45 @@ export default function FoodCard({
             onClick={saveFeedScrollPosition}
             className="block group/title"
           >
-            <h3 className="text-base sm:text-lg font-extrabold text-gray-900 group-hover/title:text-[var(--color-brand-primary)] transition mb-1 leading-snug break-words">
-              {translatedPost && !showOriginalPost ? translatedPost.dish : post.dish}
-            </h3>
-            {translatedPost && !showOriginalPost && translatedPost.dish !== post.dish && (
-              <p className="text-[11px] font-semibold text-amber-700 mb-1">
-                {post.dish}
-              </p>
+            {isPostTranslated ? (
+              <div className="mb-2 rounded-xl bg-emerald-50/50 border border-emerald-200/70 p-2.5 sm:p-3 space-y-1">
+                <div className="text-[10px] font-bold text-emerald-800 flex items-center gap-1">
+                  <Languages size={11} className="flex-shrink-0" />
+                  <span>{t('feed.translatedTo', { lang: postTargetLangName })}</span>
+                </div>
+                <h3 dir="auto" className="text-base sm:text-lg font-extrabold text-gray-900 group-hover/title:text-[var(--color-brand-primary)] transition leading-snug break-words">
+                  {translatedPostTexts[0]}
+                </h3>
+                {translatedPostTexts[0] !== post.dish && (
+                  <p dir="auto" className="text-[11px] font-semibold text-amber-700 break-words">
+                    {post.dish}
+                  </p>
+                )}
+                <p dir="auto" className="text-sm text-gray-700 leading-relaxed whitespace-pre-line break-words">
+                  {translatedPostTexts[1]}
+                </p>
+              </div>
+            ) : (
+              <>
+                <h3 dir="auto" className="text-base sm:text-lg font-extrabold text-gray-900 group-hover/title:text-[var(--color-brand-primary)] transition mb-1 leading-snug break-words">
+                  {post.dish}
+                </h3>
+                <p dir="auto" className="text-sm text-gray-700 leading-relaxed mb-2 line-clamp-3 whitespace-pre-line break-words">
+                  {post.description}
+                </p>
+              </>
             )}
-            <p className="text-sm text-gray-700 leading-relaxed mb-2 line-clamp-3">
-              {translatedPost && !showOriginalPost ? translatedPost.description : post.description}
-            </p>
           </Link>
 
-          <div className="flex items-center gap-2 mb-2.5">
-            <button
-              type="button"
-              onClick={handleTranslatePost}
-              disabled={translatingPost}
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--color-brand-primary)] hover:underline disabled:opacity-50"
-            >
-              {translatingPost ? (
-                <Loader2 size={12} className="animate-spin" />
-              ) : (
-                <Languages size={12} />
-              )}
-              <span>
-                {translatingPost
-                  ? t('feed.translating')
-                  : translatedPost && !showOriginalPost
-                  ? t('feed.showOriginal')
-                  : t('feed.translate')}
-              </span>
-            </button>
-            {translatedPost && !showOriginalPost && (
-              <span className="text-[10px] text-gray-400">
-                • {t('feed.translatedTo', { lang: languageMeta.nativeName })}
-              </span>
-            )}
-          </div>
+          <TranslateActionBar
+            status={postTransStatus}
+            isShowingTranslated={isPostTranslated}
+            displayTargetLangName={postTargetLangName}
+            errorMsg={postTransError}
+            onTrigger={handleTranslatePost}
+            compact
+            className="mb-2.5"
+          />
 
           {post.hashtags && post.hashtags.length > 0 && (
             <div className="flex flex-wrap gap-1.5 mb-3">
@@ -907,58 +845,18 @@ export default function FoodCard({
                               </button>
                             </div>
                           ) : (
-                            <p className="text-gray-700 mt-0.5 break-words">
-                              {commentTranslations[c.id] && !commentTranslations[c.id].showOriginal
-                                ? commentTranslations[c.id].text
-                                : c.text}
-                            </p>
+                            <CommentTextWithTranslation
+                              text={c.text}
+                              canReply
+                              onReply={() => setReplyTo(c)}
+                              canModify={canModify}
+                              onEdit={() => {
+                                setEditingCommentId(c.id);
+                                setEditingCommentText(c.text);
+                              }}
+                              onDelete={() => handleDeleteComment(c.id)}
+                            />
                           )}
-
-                          <div className="flex items-center gap-3 mt-1 text-[10px] font-bold text-gray-400">
-                            <button
-                              type="button"
-                              onClick={() => setReplyTo(c)}
-                              className="hover:text-[var(--color-brand-primary)]"
-                            >
-                              {t('postDetail.reply')}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleTranslateComment(c.id, c.text)}
-                              disabled={translatingCommentId === c.id}
-                              className="hover:text-[var(--color-brand-primary)] inline-flex items-center gap-1"
-                            >
-                              <Languages size={10} />
-                              <span>
-                                {translatingCommentId === c.id
-                                  ? t('feed.translating')
-                                  : commentTranslations[c.id] && !commentTranslations[c.id].showOriginal
-                                  ? t('feed.showOriginal')
-                                  : t('feed.translate')}
-                              </span>
-                            </button>
-                            {canModify && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setEditingCommentId(c.id);
-                                    setEditingCommentText(c.text);
-                                  }}
-                                  className="hover:text-amber-600"
-                                >
-                                  {t('common.edit')}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteComment(c.id)}
-                                  className="hover:text-red-600"
-                                >
-                                  {t('common.delete')}
-                                </button>
-                              </>
-                            )}
-                          </div>
                         </div>
                       </div>
 
@@ -989,21 +887,14 @@ export default function FoodCard({
                                 className="font-bold text-gray-900 hover:text-[var(--color-brand-primary)] hover:underline"
                               >
                                 @{r.username}
-                              </Link>{' '}
-                              <span className="text-gray-700 break-words">
-                                {commentTranslations[r.id] && !commentTranslations[r.id].showOriginal
-                                  ? commentTranslations[r.id].text
-                                  : r.text}
-                              </span>
-                              {canModifyReply && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteComment(r.id)}
-                                  className="ms-2 text-[10px] font-bold text-red-500 hover:underline"
-                                >
-                                  {t('common.delete')}
-                                </button>
-                              )}
+                              </Link>
+                              <CommentTextWithTranslation
+                                text={r.text}
+                                canReply={false}
+                                canModify={canModifyReply}
+                                onDelete={() => handleDeleteComment(r.id)}
+                                compactReply
+                              />
                             </div>
                           </div>
                         );
@@ -1205,6 +1096,80 @@ export default function FoodCard({
           </form>
         </div>
       )}
+    </div>
+  );
+}
+
+function CommentTextWithTranslation({
+  text,
+  canReply,
+  onReply,
+  canModify,
+  onEdit,
+  onDelete,
+  compactReply = false,
+}: {
+  text: string;
+  canReply?: boolean;
+  onReply?: () => void;
+  canModify?: boolean;
+  onEdit?: () => void;
+  onDelete?: () => void;
+  compactReply?: boolean;
+}) {
+  const { t } = useTranslation();
+  const inputs = React.useMemo(() => [text], [text]);
+  const {
+    status,
+    isShowingTranslated,
+    translatedTexts,
+    displayTargetLangName,
+    errorMsg,
+    triggerTranslate,
+  } = useContentTranslation(inputs);
+
+  return (
+    <div className="min-w-0">
+      <p dir="auto" className="text-gray-700 mt-0.5 break-words whitespace-pre-line">
+        {isShowingTranslated ? translatedTexts[0] : text}
+      </p>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[10px] font-bold text-gray-400">
+        {canReply && onReply && (
+          <button
+            type="button"
+            onClick={onReply}
+            className="hover:text-[var(--color-brand-primary)]"
+          >
+            {t('postDetail.reply')}
+          </button>
+        )}
+        <TranslateActionBar
+          status={status}
+          isShowingTranslated={isShowingTranslated}
+          displayTargetLangName={displayTargetLangName}
+          errorMsg={errorMsg}
+          onTrigger={triggerTranslate}
+          compact
+        />
+        {canModify && onEdit && !compactReply && (
+          <button
+            type="button"
+            onClick={onEdit}
+            className="hover:text-amber-600"
+          >
+            {t('common.edit')}
+          </button>
+        )}
+        {canModify && onDelete && (
+          <button
+            type="button"
+            onClick={onDelete}
+            className="hover:text-red-600"
+          >
+            {t('common.delete')}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

@@ -169,7 +169,12 @@
     "reportReasonPlaceholder": "Tell us why this post violates community guidelines...",
     "reportSubmitted": "Report submitted. Thank you for keeping SAVORU safe.",
     "signInToInteract": "Please sign in to like, comment, or save dishes.",
-    "globalPostsCount": "{{count}} global culinary posts • Select a city or country above for local places"
+    "globalPostsCount": "{{count}} global culinary posts • Select a city or country above for local places",
+    "seeOriginal": "See Original",
+    "seeTranslation": "See Translation",
+    "alreadyInLanguage": "Already in your app language",
+    "translationError": "Could not translate right now.",
+    "retry": "Retry"
   },
   "postDetail": {
     "notFound": "Post Not Found",
@@ -326,7 +331,18 @@
     "inputPlaceholder": "Ask anything in any language (Nepali, Japanese, English, Urdu, Arabic, coding, food...)...",
     "send": "Send",
     "thinking": "SAVORU AI is thinking...",
-    "freeRemaining": "{{count}} free AI consultations left"
+    "freeRemaining": "{{count}} free AI consultations left",
+    "unavailableTitle": "AI Assistant Temporarily Unavailable",
+    "unavailableMessage": "AI responses are temporarily unavailable. Please try again later. Other SAVORU features are still available.",
+    "rateLimitedMessage": "Too many requests right now. Please wait a moment and try again.",
+    "retry": "Retry",
+    "retrying": "Retrying...",
+    "otherFeaturesLabel": "Explore right now:",
+    "exploreMapLink": "World Map",
+    "foodKujiLink": "Food Kuji",
+    "mealPlannerLink": "Meal Planner",
+    "nutritionEstimateBtn": "Get Nutrition Estimate",
+    "nutritionEstimating": "Estimating nutrition..."
   },
   "planner": {
     "title": "Weekly Cultural Meal Planner",

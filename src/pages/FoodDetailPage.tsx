@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -17,6 +17,8 @@ import { useTranslation } from 'react-i18next';
 import { discoveryService, DiscoveredPlace, SocialPost } from '../services/api';
 import { FoodCardSkeleton } from '../components/Skeletons';
 import FoodCard from '../components/FoodCard';
+import { useContentTranslation } from '../hooks/useContentTranslation';
+import { TranslateActionBar } from '../components/TranslateControl';
 
 export default function FoodDetailPage() {
   const { t } = useTranslation();
@@ -36,6 +38,23 @@ export default function FoodDetailPage() {
   const [food, setFood] = useState<any>(null);
   const [whereToTry, setWhereToTry] = useState<DiscoveredPlace[]>([]);
   const [relatedPosts, setRelatedPosts] = useState<SocialPost[]>([]);
+
+  const foodTranslateInputs = React.useMemo(
+    () => [
+      food?.shortDescription || '',
+      food?.culturalBackground || '',
+      food?.howItsEaten || '',
+    ],
+    [food?.shortDescription, food?.culturalBackground, food?.howItsEaten]
+  );
+  const {
+    status: foodTransStatus,
+    isShowingTranslated: isFoodTranslated,
+    translatedTexts: translatedFoodTexts,
+    displayTargetLangName: foodTargetLangName,
+    errorMsg: foodTransError,
+    triggerTranslate: handleTranslateFood,
+  } = useContentTranslation(foodTranslateInputs);
 
   useEffect(() => {
     if (!name.trim()) {
@@ -183,15 +202,17 @@ export default function FoodDetailPage() {
               ) : null}
             </div>
 
-            <p className="text-sm text-gray-700 leading-relaxed">{food.shortDescription}</p>
+            <p dir="auto" className="text-sm text-gray-700 leading-relaxed whitespace-pre-line break-words">
+              {isFoodTranslated ? translatedFoodTexts[0] : food.shortDescription}
+            </p>
 
             {food.culturalBackground && (
               <div className="bg-stone-50 border border-stone-200/70 rounded-2xl p-4 space-y-1.5">
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-gray-500">
                   {t('foodDetail.culturalBackground')}
                 </h3>
-                <p className="text-xs sm:text-sm text-gray-700 leading-relaxed">
-                  {food.culturalBackground}
+                <p dir="auto" className="text-xs sm:text-sm text-gray-700 leading-relaxed whitespace-pre-line break-words">
+                  {isFoodTranslated ? translatedFoodTexts[1] : food.culturalBackground}
                 </p>
               </div>
             )}
@@ -201,10 +222,21 @@ export default function FoodDetailPage() {
                 <CheckCircle2 size={15} className="text-emerald-700 flex-shrink-0 mt-0.5" />
                 <div>
                   <span className="font-bold">{t('foodDetail.howItsEaten')}: </span>
-                  <span>{food.howItsEaten}</span>
+                  <span dir="auto" className="whitespace-pre-line break-words">
+                    {isFoodTranslated ? translatedFoodTexts[2] : food.howItsEaten}
+                  </span>
                 </div>
               </div>
             )}
+
+            <TranslateActionBar
+              status={foodTransStatus}
+              isShowingTranslated={isFoodTranslated}
+              displayTargetLangName={foodTargetLangName}
+              errorMsg={foodTransError}
+              onTrigger={handleTranslateFood}
+              compact={false}
+            />
           </div>
 
           {Array.isArray(food.keyIngredients) && food.keyIngredients.length > 0 && (

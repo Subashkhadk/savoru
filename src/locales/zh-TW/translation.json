@@ -169,7 +169,12 @@
     "reportReasonPlaceholder": "請說明此貼文違反社群規範的原因...",
     "reportSubmitted": "檢舉已送出，感謝您協助維護社群安全。",
     "signInToInteract": "請登入後再按讚或留言。",
-    "globalPostsCount": "{{count}} 則全球美食貼文 • 在上方選擇城市或國家查看當地地點"
+    "globalPostsCount": "{{count}} 則全球美食貼文 • 在上方選擇城市或國家查看當地地點",
+    "seeOriginal": "檢視原文",
+    "seeTranslation": "檢視翻譯",
+    "alreadyInLanguage": "已是目前的應用程式語言",
+    "translationError": "目前無法翻譯。",
+    "retry": "重試"
   },
   "postDetail": {
     "notFound": "找不到貼文",
@@ -326,7 +331,18 @@
     "inputPlaceholder": "用中文、英文、日文或任何語言輸入您的問題...",
     "send": "傳送",
     "thinking": "SAVORU AI 正在思考...",
-    "freeRemaining": "剩餘 {{count}} 次免費 AI 諮詢"
+    "freeRemaining": "剩餘 {{count}} 次免費 AI 諮詢",
+    "unavailableTitle": "AI 助理暫時無法使用",
+    "unavailableMessage": "AI 回覆暫時無法使用，請稍後再試。SAVORU 的其他功能仍可正常使用。",
+    "rateLimitedMessage": "目前請求過多，請稍候再試。",
+    "retry": "重試",
+    "retrying": "正在重試...",
+    "otherFeaturesLabel": "立即可用功能：",
+    "exploreMapLink": "世界地圖",
+    "foodKujiLink": "美食抽籤",
+    "mealPlannerLink": "膳食計畫",
+    "nutritionEstimateBtn": "估算營養成分",
+    "nutritionEstimating": "正在估算營養..."
   },
   "planner": {
     "title": "每週文化膳食計畫",

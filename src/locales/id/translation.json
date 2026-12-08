@@ -169,7 +169,12 @@
     "reportReasonPlaceholder": "Jelaskan mengapa postingan ini melanggar pedoman komunitas...",
     "reportSubmitted": "Laporan terkirim. Terima kasih telah menjaga SAVORU tetap aman.",
     "signInToInteract": "Silakan masuk untuk menyukai atau berkomentar.",
-    "globalPostsCount": "{{count}} postingan global • Pilih kota atau negara di atas untuk tempat lokal"
+    "globalPostsCount": "{{count}} postingan global • Pilih kota atau negara di atas untuk tempat lokal",
+    "seeOriginal": "Lihat Asli",
+    "seeTranslation": "Lihat Terjemahan",
+    "alreadyInLanguage": "Sudah dalam bahasa aplikasi Anda",
+    "translationError": "Tidak dapat menerjemahkan saat ini.",
+    "retry": "Coba Lagi"
   },
   "postDetail": {
     "notFound": "Postingan Tidak Ditemukan",
@@ -326,7 +331,18 @@
     "inputPlaceholder": "Ketik pertanyaan Anda dalam bahasa apa saja...",
     "send": "Kirim",
     "thinking": "SAVORU AI sedang berpikir...",
-    "freeRemaining": "Tersisa {{count}} konsultasi AI gratis"
+    "freeRemaining": "Tersisa {{count}} konsultasi AI gratis",
+    "unavailableTitle": "Asisten AI Sementara Tidak Tersedia",
+    "unavailableMessage": "Respons AI sementara tidak tersedia. Silakan coba lagi nanti. Fitur SAVORU lainnya tetap tersedia.",
+    "rateLimitedMessage": "Terlalu banyak permintaan saat ini. Harap tunggu sebentar lalu coba lagi.",
+    "retry": "Coba Lagi",
+    "retrying": "Mencoba lagi...",
+    "otherFeaturesLabel": "Jelajahi sekarang:",
+    "exploreMapLink": "Peta Dunia",
+    "foodKujiLink": "Food Kuji",
+    "mealPlannerLink": "Perencana Makan",
+    "nutritionEstimateBtn": "Perkirakan Nutrisi",
+    "nutritionEstimating": "Memperkirakan nutrisi..."
   },
   "planner": {
     "title": "Perencana Makan Budaya Mingguan",

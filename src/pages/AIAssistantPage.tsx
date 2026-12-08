@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Send,
   Sparkles,
@@ -16,8 +17,12 @@ import {
   BookMarked,
   Crown,
   Lock,
-  AlertTriangle,
+  AlertCircle,
   Globe,
+  Compass,
+  Gift,
+  Calendar,
+  Loader2,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { aiService, AiChatSource } from '../services/api';
@@ -35,7 +40,7 @@ export interface Message {
   model?: string;
   sources?: AiChatSource[];
   isError?: boolean;
-  quotaExhausted?: boolean;
+  errorType?: 'unavailable' | 'rate_limited';
   retryPrompt?: string;
 }
 
@@ -102,9 +107,37 @@ const suggestedPrompts = [
   },
 ];
 
+function sanitizeLoadedSessions(rawSessions: any[]): ChatSession[] {
+  return rawSessions.map((s) => ({
+    ...s,
+    messages: Array.isArray(s.messages)
+      ? s.messages.map((m: any) => {
+          const text = String(m?.text || '');
+          const isLegacyBillingLeak =
+            Boolean(m?.quotaExhausted) ||
+            text.includes('Live AI Credits Depleted') ||
+            text.includes('prepayment credits are exhausted') ||
+            text.includes('Live Gemini AI generation is currently paused') ||
+            text.includes('API prepayment credits') ||
+            text.includes('AI Studio');
+          if (m?.sender === 'ai' && (isLegacyBillingLeak || m?.isError)) {
+            return {
+              ...m,
+              isError: true,
+              errorType: m?.errorType || 'unavailable',
+              quotaExhausted: undefined,
+            };
+          }
+          return m;
+        })
+      : [],
+  }));
+}
+
 export default function AIAssistantPage() {
   const { t } = useTranslation();
   const { user, isAuthenticatedActive } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const storageScope = user?.id ? `user_${user.id}` : 'guest';
   const sessionsStorageKey = user?.id
@@ -118,7 +151,7 @@ export default function AIAssistantPage() {
       if (stored) {
         const parsed = JSON.parse(stored);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
+          return sanitizeLoadedSessions(parsed);
         }
       }
     } catch {
@@ -162,6 +195,16 @@ export default function AIAssistantPage() {
     loadSubscription();
   }, [loadSubscription, user?.id]);
 
+  // Pre-fill prompt when navigated from Meal Planner or deep link (without auto-spending credits)
+  useEffect(() => {
+    const promptParam = searchParams.get('prompt');
+    if (promptParam && promptParam.trim()) {
+      setInput(promptParam.trim());
+      searchParams.delete('prompt');
+      setSearchParams(searchParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
   // Load persisted Cloud SQL sessions when authenticated user changes
   useEffect(() => {
     let cancelled = false;
@@ -170,7 +213,9 @@ export default function AIAssistantPage() {
         try {
           const res = await aiService.getConversations();
           if (cancelled) return;
-          const serverSessions = (res.data?.conversations || []) as ChatSession[];
+          const serverSessions = sanitizeLoadedSessions(
+            (res.data?.conversations || []) as ChatSession[]
+          );
           if (serverSessions.length > 0) {
             setSessions(serverSessions);
             const savedActive = localStorage.getItem(activeIdStorageKey);
@@ -189,10 +234,11 @@ export default function AIAssistantPage() {
         if (stored) {
           const parsed = JSON.parse(stored);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            setSessions(parsed);
+            const cleanParsed = sanitizeLoadedSessions(parsed);
+            setSessions(cleanParsed);
             const savedActive = localStorage.getItem(activeIdStorageKey);
-            const exists = parsed.some((s: ChatSession) => s.id === savedActive);
-            setActiveSessionId(exists && savedActive ? savedActive : parsed[0].id);
+            const exists = cleanParsed.some((s: ChatSession) => s.id === savedActive);
+            setActiveSessionId(exists && savedActive ? savedActive : cleanParsed[0].id);
             return;
           }
         }
@@ -308,7 +354,10 @@ export default function AIAssistantPage() {
     return clean || 'New Conversation';
   };
 
-  const handleSend = async (messageText?: string, bypassCooldown = false) => {
+  const handleSend = async (
+    messageText?: string,
+    options?: { bypassCooldown?: boolean; replaceErrorId?: string }
+  ) => {
     const textToSend = (messageText ?? input).trim();
     if (!textToSend || loading) return;
 
@@ -319,10 +368,16 @@ export default function AIAssistantPage() {
 
     const targetSessionId = activeSession?.id || sessions[0]?.id;
     const currentMsgs = activeSession?.messages || [];
+    const isRetry = Boolean(options?.replaceErrorId);
     const isFirstUserMsg = !currentMsgs.some((m) => m.sender === 'user');
     const updatedTitle = isFirstUserMsg
       ? generateSessionTitle(textToSend)
       : activeSession.title;
+
+    // On Retry, remove the previous error card without duplicating the user's message bubble
+    const baseMsgs = isRetry
+      ? currentMsgs.filter((m) => m.id !== options?.replaceErrorId)
+      : currentMsgs;
 
     const userMessage: Message = {
       id: `user-${Date.now()}`,
@@ -331,7 +386,7 @@ export default function AIAssistantPage() {
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
 
-    const messagesWithUser = [...currentMsgs, userMessage];
+    const messagesWithUser = isRetry ? baseMsgs : [...baseMsgs, userMessage];
     const nowIso = new Date().toISOString();
 
     setSessions((prev) =>
@@ -352,7 +407,7 @@ export default function AIAssistantPage() {
 
     try {
       const historyPayload = messagesWithUser
-        .filter((m) => !m.isError && !m.quotaExhausted && m.id !== userMessage.id)
+        .filter((m) => !m.isError && m.id !== userMessage.id)
         .slice(-16)
         .map((m) => ({
           sender: m.sender,
@@ -360,16 +415,14 @@ export default function AIAssistantPage() {
         }));
 
       const response = await aiService.chat(textToSend, historyPayload, {
-        bypassCooldown,
+        bypassCooldown: Boolean(options?.bypassCooldown || isRetry),
       });
       const replyText = response.data?.reply;
       if (!replyText) {
-        throw new Error('Empty response received from SAVORU AI.');
+        throw new Error('EMPTY_RESPONSE');
       }
 
-      const isQuotaFallback = Boolean(response.data?.quotaExhausted);
-
-      if (!isQuotaFallback && subStatus && !subStatus.isPremium) {
+      if (subStatus && !subStatus.isPremium) {
         setSubStatus({
           ...subStatus,
           remainingUses: {
@@ -386,8 +439,6 @@ export default function AIAssistantPage() {
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         model: response.data?.model,
         sources: response.data?.sources,
-        quotaExhausted: isQuotaFallback,
-        ...(isQuotaFallback ? { retryPrompt: textToSend } : {}),
       };
 
       const completedMessages = [...messagesWithUser, aiMessage];
@@ -411,17 +462,26 @@ export default function AIAssistantPage() {
         return;
       }
 
-      const serverErrorMsg =
-        error.response?.data?.error ||
-        error.message ||
-        'Unable to reach SAVORU AI right now. Please try again.';
+      const isRateLimited =
+        error.response?.status === 429 || error.response?.data?.code === 'RATE_LIMITED';
+
+      const friendlyText = isRateLimited
+        ? t(
+            'ai.rateLimitedMessage',
+            'Too many requests right now. Please wait a moment and try again.'
+          )
+        : t(
+            'ai.unavailableMessage',
+            'AI responses are temporarily unavailable. Please try again later. Other SAVORU features are still available.'
+          );
 
       const errorMessage: Message = {
         id: `err-${Date.now()}`,
         sender: 'ai',
-        text: serverErrorMsg,
+        text: friendlyText,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         isError: true,
+        errorType: isRateLimited ? 'rate_limited' : 'unavailable',
         retryPrompt: textToSend,
       };
 
@@ -538,11 +598,11 @@ export default function AIAssistantPage() {
                   isUser
                     ? 'bg-amber-600 text-white'
                     : isErr
-                      ? 'bg-red-100 text-red-600 border border-red-200'
+                      ? 'bg-amber-100 text-amber-800 border border-amber-200'
                       : 'bg-[#17382f] text-amber-300 border border-amber-400/30'
                 }`}
               >
-                {isUser ? 'You' : isErr ? <AlertTriangle size={15} /> : <Sparkles size={15} />}
+                {isUser ? 'You' : isErr ? <AlertCircle size={15} /> : <Sparkles size={15} />}
               </div>
 
               {/* Message Bubble */}
@@ -551,7 +611,7 @@ export default function AIAssistantPage() {
                   isUser
                     ? 'bg-[#17382f] text-white rounded-tr-none'
                     : isErr
-                      ? 'bg-red-50 text-red-900 border border-red-200 rounded-tl-none'
+                      ? 'bg-amber-50/90 text-gray-900 border border-amber-200/80 rounded-tl-none'
                       : 'bg-white text-gray-800 border border-gray-100 rounded-tl-none'
                 }`}
               >
@@ -560,36 +620,79 @@ export default function AIAssistantPage() {
                     {msg.text}
                   </p>
                 ) : isErr ? (
-                  <div dir="auto" className="space-y-2.5 text-sm">
-                    <p className="font-medium leading-relaxed">{msg.text}</p>
-                    {msg.retryPrompt && (
-                      <button
-                        type="button"
-                        disabled={loading}
-                        onClick={() => handleSend(msg.retryPrompt)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition disabled:opacity-50"
+                  <div dir="auto" className="space-y-3 text-sm">
+                    <div className="space-y-1">
+                      <p className="font-bold text-gray-900 text-xs uppercase tracking-wide">
+                        {t('ai.unavailableTitle', 'AI Assistant Temporarily Unavailable')}
+                      </p>
+                      <p className="text-gray-700 leading-relaxed">
+                        {msg.errorType === 'rate_limited'
+                          ? t(
+                              'ai.rateLimitedMessage',
+                              'Too many requests right now. Please wait a moment and try again.'
+                            )
+                          : t(
+                              'ai.unavailableMessage',
+                              'AI responses are temporarily unavailable. Please try again later. Other SAVORU features are still available.'
+                            )}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      {msg.retryPrompt && (
+                        <button
+                          type="button"
+                          disabled={loading}
+                          onClick={() =>
+                            handleSend(msg.retryPrompt, {
+                              bypassCooldown: true,
+                              replaceErrorId: msg.id,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#17382f] hover:bg-[#122c25] text-white text-xs font-bold transition disabled:opacity-50 min-h-[36px]"
+                        >
+                          {loading ? (
+                            <Loader2 size={13} className="animate-spin" />
+                          ) : (
+                            <RotateCcw size={13} />
+                          )}
+                          <span>
+                            {loading ? t('ai.retrying', 'Retrying...') : t('ai.retry', 'Retry')}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="pt-2 border-t border-amber-200/70 flex flex-wrap items-center gap-2 text-[11px]">
+                      <span className="text-gray-500 font-medium">
+                        {t('ai.otherFeaturesLabel', 'Explore right now:')}
+                      </span>
+                      <Link
+                        to="/explore"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-gray-700 hover:border-[#17382f] hover:text-[#17382f] font-semibold transition"
                       >
-                        <RotateCcw size={12} />
-                        <span>Retry</span>
-                      </button>
-                    )}
+                        <Compass size={11} />
+                        <span>{t('ai.exploreMapLink', 'World Map')}</span>
+                      </Link>
+                      <Link
+                        to="/kuji"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-gray-700 hover:border-[#17382f] hover:text-[#17382f] font-semibold transition"
+                      >
+                        <Gift size={11} />
+                        <span>{t('ai.foodKujiLink', 'Food Kuji')}</span>
+                      </Link>
+                      <Link
+                        to="/planner"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-gray-700 hover:border-[#17382f] hover:text-[#17382f] font-semibold transition"
+                      >
+                        <Calendar size={11} />
+                        <span>{t('ai.mealPlannerLink', 'Meal Planner')}</span>
+                      </Link>
+                    </div>
                   </div>
                 ) : (
                   <div className="space-y-2.5">
                     <AiMarkdownRenderer text={msg.text} sources={msg.sources} />
-                    {msg.quotaExhausted && msg.retryPrompt && (
-                      <div className="pt-1 flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={loading}
-                          onClick={() => handleSend(msg.retryPrompt, true)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold transition disabled:opacity-50"
-                        >
-                          <RotateCcw size={12} />
-                          <span>Retry Live AI</span>
-                        </button>
-                      </div>
-                    )}
                   </div>
                 )}
 
@@ -599,7 +702,7 @@ export default function AIAssistantPage() {
                     isUser
                       ? 'border-white/10 text-white/60'
                       : isErr
-                        ? 'border-red-200/70 text-red-500'
+                        ? 'border-amber-200/70 text-gray-500'
                         : 'border-gray-100 text-gray-400'
                   }`}
                 >

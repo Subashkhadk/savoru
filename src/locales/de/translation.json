@@ -169,7 +169,12 @@
     "reportReasonPlaceholder": "Warum verstößt dieser Beitrag gegen die Richtlinien?",
     "reportSubmitted": "Meldung gesendet. Danke für Ihre Hilfe.",
     "signInToInteract": "Bitte melden Sie sich an, um zu liken oder zu kommentieren.",
-    "globalPostsCount": "{{count}} weltweite Beiträge • Oben Stadt oder Land für lokale Orte wählen"
+    "globalPostsCount": "{{count}} weltweite Beiträge • Oben Stadt oder Land für lokale Orte wählen",
+    "seeOriginal": "Original anzeigen",
+    "seeTranslation": "Übersetzung anzeigen",
+    "alreadyInLanguage": "Bereits in deiner App-Sprache",
+    "translationError": "Übersetzung derzeit nicht möglich.",
+    "retry": "Erneut versuchen"
   },
   "postDetail": {
     "notFound": "Beitrag nicht gefunden",
@@ -326,7 +331,18 @@
     "inputPlaceholder": "Stelle eine Frage in beliebiger Sprache...",
     "send": "Senden",
     "thinking": "SAVORU AI denkt nach...",
-    "freeRemaining": "{{count}} kostenlose KI-Beratungen übrig"
+    "freeRemaining": "{{count}} kostenlose KI-Beratungen übrig",
+    "unavailableTitle": "KI-Assistent vorübergehend nicht verfügbar",
+    "unavailableMessage": "KI-Antworten sind vorübergehend nicht verfügbar. Bitte versuchen Sie es später erneut. Andere SAVORU-Funktionen stehen weiterhin zur Verfügung.",
+    "rateLimitedMessage": "Derzeit zu viele Anfragen. Bitte warten Sie einen Moment und versuchen Sie es erneut.",
+    "retry": "Erneut versuchen",
+    "retrying": "Wird erneut versucht...",
+    "otherFeaturesLabel": "Jetzt entdecken:",
+    "exploreMapLink": "Weltkarte",
+    "foodKujiLink": "Food Kuji",
+    "mealPlannerLink": "Essensplaner",
+    "nutritionEstimateBtn": "Nährwerte schätzen",
+    "nutritionEstimating": "Nährwerte werden geschätzt..."
   },
   "planner": {
     "title": "Wöchentlicher Essensplaner",

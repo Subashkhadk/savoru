@@ -169,7 +169,12 @@
     "reportReasonPlaceholder": "Spiega perché questo post viola le linee guida...",
     "reportSubmitted": "Segnalazione inviata. Grazie per l'aiuto.",
     "signInToInteract": "Accedi per mettere Mi piace o commentare.",
-    "globalPostsCount": "{{count}} post globali • Seleziona una città o un paese sopra"
+    "globalPostsCount": "{{count}} post globali • Seleziona una città o un paese sopra",
+    "seeOriginal": "Vedi originale",
+    "seeTranslation": "Vedi traduzione",
+    "alreadyInLanguage": "Già nella lingua della tua app",
+    "translationError": "Impossibile tradurre al momento.",
+    "retry": "Riprova"
   },
   "postDetail": {
     "notFound": "Post non trovato",
@@ -326,7 +331,18 @@
     "inputPlaceholder": "Scrivi in qualsiasi lingua...",
     "send": "Invia",
     "thinking": "SAVORU AI sta elaborando...",
-    "freeRemaining": "{{count}} consulenze IA gratuite rimaste"
+    "freeRemaining": "{{count}} consulenze IA gratuite rimaste",
+    "unavailableTitle": "Assistente IA temporaneamente non disponibile",
+    "unavailableMessage": "Le risposte dell'IA sono temporaneamente non disponibili. Riprova più tardi. Le altre funzionalità di SAVORU restano disponibili.",
+    "rateLimitedMessage": "Troppe richieste in questo momento. Attendi un attimo e riprova.",
+    "retry": "Riprova",
+    "retrying": "Nuovo tentativo...",
+    "otherFeaturesLabel": "Esplora ora:",
+    "exploreMapLink": "Mappa del Mondo",
+    "foodKujiLink": "Food Kuji",
+    "mealPlannerLink": "Pianificatore",
+    "nutritionEstimateBtn": "Stima nutrizionale",
+    "nutritionEstimating": "Stima in corso..."
   },
   "planner": {
     "title": "Pianificatore Pasti Settimanale",

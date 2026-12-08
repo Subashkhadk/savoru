@@ -169,7 +169,12 @@
     "reportReasonPlaceholder": "コミュニティガイドライン違反の理由を入力してください...",
     "reportSubmitted": "報告を受け付けました。ご協力ありがとうございます。",
     "signInToInteract": "いいねやコメントをするにはログインしてください。",
-    "globalPostsCount": "世界のグルメ投稿 {{count}}件 • 上から都市や国を選択して周辺情報を表示"
+    "globalPostsCount": "世界のグルメ投稿 {{count}}件 • 上から都市や国を選択して周辺情報を表示",
+    "seeOriginal": "原文を見る",
+    "seeTranslation": "翻訳を見る",
+    "alreadyInLanguage": "すでに現在のアプリ言語です",
+    "translationError": "現在翻訳できません。",
+    "retry": "再試行"
   },
   "postDetail": {
     "notFound": "投稿が見つかりません",
@@ -326,7 +331,18 @@
     "inputPlaceholder": "日本語・英語・ネパール語など、好きな言語で何でも質問してください...",
     "send": "送信",
     "thinking": "SAVORU AI が回答を作成中...",
-    "freeRemaining": "無料AI相談 残り {{count}}回"
+    "freeRemaining": "無料AI相談 残り {{count}}回",
+    "unavailableTitle": "AIアシスタントは一時的に利用できません",
+    "unavailableMessage": "AIの応答は一時的に利用できません。しばらくしてからもう一度お試しください。SAVORUの他の機能は引き続きご利用いただけます。",
+    "rateLimitedMessage": "現在リクエストが集中しています。少し待ってから再度お試しください。",
+    "retry": "再試行",
+    "retrying": "再試行中...",
+    "otherFeaturesLabel": "利用可能な機能:",
+    "exploreMapLink": "世界マップ",
+    "foodKujiLink": "フードくじ",
+    "mealPlannerLink": "食事プランナー",
+    "nutritionEstimateBtn": "栄養バランスを推定",
+    "nutritionEstimating": "栄養情報を推定中..."
   },
   "planner": {
     "title": "週間文化ミールプランナー",
