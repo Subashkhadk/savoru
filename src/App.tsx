@@ -14,6 +14,7 @@ import PostDetailPage from './pages/PostDetailPage';
 import FoodDetailPage from './pages/FoodDetailPage';
 import PlaceDetailPage from './pages/PlaceDetailPage';
 import NotificationsPage from './pages/NotificationsPage';
+import DailyQuizPage from './pages/DailyQuizPage';
 
 // Auth & Admin Infrastructure
 import { AuthProvider } from './context/AuthContext';
@@ -44,6 +45,7 @@ export default function App() {
                 <Route path="/planner" element={<MainLayout><MealPlannerPage /></MainLayout>} />
                 <Route path="/search" element={<MainLayout><SearchPage /></MainLayout>} />
                 <Route path="/kuji" element={<MainLayout><KujiPage /></MainLayout>} />
+                <Route path="/quiz" element={<MainLayout><DailyQuizPage /></MainLayout>} />
                 <Route path="/profile" element={<MainLayout><ProfilePage /></MainLayout>} />
                 <Route path="/notifications" element={<MainLayout><NotificationsPage /></MainLayout>} />
                 <Route path="/users/:userId" element={<MainLayout><PublicProfilePage /></MainLayout>} />

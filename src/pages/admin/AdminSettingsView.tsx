@@ -20,6 +20,7 @@ interface SettingsData {
   maintenanceMessage: string;
   allowNewRegistrations: boolean;
   requireRegistrationApproval: boolean;
+  appTimezone?: string;
   featureFlags: {
     kujiEnabled?: boolean;
     mapEnabled?: boolean;
@@ -63,6 +64,7 @@ export const AdminSettingsView: React.FC = () => {
         maintenanceMessage: settings.maintenanceMessage,
         allowNewRegistrations: settings.allowNewRegistrations,
         requireRegistrationApproval: settings.requireRegistrationApproval,
+        appTimezone: settings.appTimezone || 'Asia/Tokyo',
         featureFlags: settings.featureFlags,
       });
       setSettings(res.data.settings);
@@ -229,6 +231,30 @@ export const AdminSettingsView: React.FC = () => {
               );
             })}
           </div>
+        </div>
+
+        {/* Meal Planner Calendar Week Timezone */}
+        <div className="p-5 rounded-2xl border bg-slate-900/60 border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-200">Meal Planner Calendar Week Timezone</h3>
+            <p className="text-xs text-slate-400 mt-1">
+              Controls when Monday–Sunday weekly meal plans roll over into a fresh week.
+            </p>
+          </div>
+          <select
+            value={settings.appTimezone || 'Asia/Tokyo'}
+            onChange={(e) => setSettings({ ...settings, appTimezone: e.target.value })}
+            className="px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs font-semibold text-slate-100 focus:outline-none"
+          >
+            <option value="Asia/Tokyo">Asia/Tokyo (JST)</option>
+            <option value="UTC">UTC</option>
+            <option value="Asia/Kathmandu">Asia/Kathmandu (NPT)</option>
+            <option value="Asia/Singapore">Asia/Singapore (SGT)</option>
+            <option value="America/New_York">America/New_York (ET)</option>
+            <option value="America/Los_Angeles">America/Los_Angeles (PT)</option>
+            <option value="Europe/London">Europe/London (GMT/BST)</option>
+            <option value="Australia/Sydney">Australia/Sydney (AEST)</option>
+          </select>
         </div>
 
         <div className="p-5 rounded-2xl border bg-slate-900/60 border-slate-800 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-slate-300">

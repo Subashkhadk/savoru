@@ -17,6 +17,7 @@ import {
   Menu,
   X,
   ChevronRight,
+  Trophy,
 } from 'lucide-react';
 
 // Subviews
@@ -28,13 +29,15 @@ import AdminCmsEventsView from './AdminCmsEventsView';
 import AdminAiView from './AdminAiView';
 import AdminLogsView from './AdminLogsView';
 import AdminSettingsView from './AdminSettingsView';
+import AdminDailyQuizView from './AdminDailyQuizView';
 
-type TabKey = 'overview' | 'users' | 'moderation' | 'monetization' | 'cms' | 'system';
+type TabKey = 'overview' | 'users' | 'moderation' | 'monetization' | 'cms' | 'quiz' | 'system';
 type SystemSubTab = 'ai' | 'logs' | 'settings';
 
 interface NavItem {
   key: TabKey;
   labelKey: string;
+  fallbackLabel?: string;
   icon: React.ComponentType<{ className?: string }>;
 }
 
@@ -44,6 +47,7 @@ const navItems: NavItem[] = [
   { key: 'moderation', labelKey: 'admin.postsInteractions', icon: MessageSquare },
   { key: 'monetization', labelKey: 'admin.premiumPoints', icon: Crown },
   { key: 'cms', labelKey: 'admin.contentEvents', icon: Layers },
+  { key: 'quiz', labelKey: 'admin.dailyQuiz', fallbackLabel: 'Daily Quiz Management', icon: Trophy },
   { key: 'system', labelKey: 'admin.systemSettings', icon: Settings },
 ];
 
@@ -59,6 +63,7 @@ export const AdminDashboardPage: React.FC = () => {
   else if (rawTab === 'moderation' || rawTab === 'posts') currentTab = 'moderation';
   else if (rawTab === 'monetization' || rawTab === 'subscriptions') currentTab = 'monetization';
   else if (rawTab === 'cms' || rawTab === 'content') currentTab = 'cms';
+  else if (rawTab === 'quiz' || rawTab === 'daily-quiz') currentTab = 'quiz';
   else if (rawTab === 'system') currentTab = 'system';
   else if (rawTab === 'ai') {
     currentTab = 'system';
@@ -75,6 +80,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { admin, logout } = useAdminAuth();
   const navigate = useNavigate();
+  const rawSub = searchParams.get('sub') || '';
 
   const handleTabChange = (tab: TabKey) => {
     setSearchParams({ tab });
@@ -126,7 +132,7 @@ export const AdminDashboardPage: React.FC = () => {
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
-              <span>{t(item.labelKey)}</span>
+              <span>{item.fallbackLabel ? t(item.labelKey, item.fallbackLabel) : t(item.labelKey)}</span>
             </button>
           );
         })}
@@ -184,7 +190,7 @@ export const AdminDashboardPage: React.FC = () => {
                     >
                       <div className="flex items-center gap-3">
                         <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-slate-400'}`} />
-                        <span>{t(item.labelKey)}</span>
+                        <span>{item.fallbackLabel ? t(item.labelKey, item.fallbackLabel) : t(item.labelKey)}</span>
                       </div>
                       {isActive && <ChevronRight className="w-4 h-4 text-white/70" />}
                     </button>
@@ -237,17 +243,43 @@ export const AdminDashboardPage: React.FC = () => {
           <div className="flex items-center gap-2.5">
             <Shield className="w-4 h-4 text-red-500" />
             <span className="text-xs font-mono uppercase tracking-wider text-slate-400">
-              {t('admin.badge')} / {t(navItems.find((n) => n.key === currentTab)?.labelKey || 'admin.overview')}
+              {t('admin.badge')} /{' '}
+              {(() => {
+                const activeNav = navItems.find((n) => n.key === currentTab);
+                if (!activeNav) return t('admin.overview');
+                return activeNav.fallbackLabel
+                  ? t(activeNav.labelKey, activeNav.fallbackLabel)
+                  : t(activeNav.labelKey);
+              })()}
             </span>
           </div>
         </header>
 
         <div className="p-4 sm:p-6 lg:p-8 flex-1 w-full">
           {currentTab === 'overview' && <AdminOverviewView />}
-          {currentTab === 'users' && <AdminUsersView />}
-          {currentTab === 'moderation' && <AdminPostsInteractionsView />}
+          {currentTab === 'users' && (
+            <AdminUsersView initialSubTab={rawSub === 'deleted' ? 'deleted' : 'active'} />
+          )}
+          {currentTab === 'moderation' && (
+            <AdminPostsInteractionsView
+              initialSubTab={
+                rawSub === 'deleted' || rawSub === 'comments' || rawSub === 'reports'
+                  ? rawSub
+                  : 'posts'
+              }
+            />
+          )}
           {currentTab === 'monetization' && <AdminPremiumPointsView />}
-          {currentTab === 'cms' && <AdminCmsEventsView />}
+          {currentTab === 'cms' && (
+            <AdminCmsEventsView
+              initialSubTab={
+                rawSub === 'kuji' || rawSub === 'events' || rawSub === 'qa' || rawSub === 'announcements'
+                  ? rawSub
+                  : 'categories'
+              }
+            />
+          )}
+          {currentTab === 'quiz' && <AdminDailyQuizView />}
           {currentTab === 'system' && (
             <div className="space-y-6">
               <div className="flex items-center gap-2 flex-wrap border-b border-gray-800 pb-4">

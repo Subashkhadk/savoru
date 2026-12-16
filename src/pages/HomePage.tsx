@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import FoodCard from '../components/FoodCard';
-import CulinaryQuiz from '../components/CulinaryQuiz';
+import DailyQuizFeedCard from '../components/DailyQuizFeedCard';
 import LocationSelectorBar from '../components/LocationSelectorBar';
 import { TranslateActionBar, TranslatableTextBlock } from '../components/TranslateControl';
 import { useContentTranslation } from '../hooks/useContentTranslation';
@@ -370,12 +370,22 @@ export default function HomePage() {
               <Sparkles size={15} />
               <span>{t('nav.aiChef')}</span>
             </Link>
+            <Link
+              to="/quiz"
+              className="px-4 py-2 rounded-xl bg-[#a33e24] hover:bg-[#8d331d] text-white font-bold text-xs flex items-center gap-1.5 border border-orange-300/30 transition"
+            >
+              <Flame size={15} className="text-amber-300" />
+              <span>Daily Food Quiz</span>
+            </Link>
           </div>
         </div>
       </div>
 
       {/* Location Switcher (GPS + Manual Global Selector) */}
       <LocationSelectorBar />
+
+      {/* SAVORU Daily Food Quiz Feed Card */}
+      <DailyQuizFeedCard />
 
       {/* Feed Tabs + Refresh */}
       <div className="space-y-3">
@@ -701,9 +711,6 @@ export default function HomePage() {
           </div>
         </section>
       )}
-
-      {/* Culinary Quiz Component */}
-      <CulinaryQuiz />
 
       {/* Upcoming Culinary Events (Managed via Admin CMS) */}
       {events.length > 0 && (

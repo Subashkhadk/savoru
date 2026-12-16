@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import { db, User, UserRole, isUserApprovedStatus } from './store';
+import { db, User, UserRole, isUserApprovedStatus, isUserDeleted } from './store';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'savoru-secret-jwt-key-2026-production';
 const JWT_EXPIRES_IN = '24h';
@@ -91,7 +91,7 @@ export async function getOptionalActiveUser(req: Request): Promise<User | null> 
   try {
     await db.ensureLoaded();
     const user = await db.findOrFetchUserById(payload.userId);
-    if (!user || !isUserApprovedStatus(user.status)) return null;
+    if (!user || isUserDeleted(user) || !isUserApprovedStatus(user.status)) return null;
     return user;
   } catch (err) {
     console.error('[Auth] Optional user lookup error:', err);
@@ -124,6 +124,12 @@ export function getStatusRejectionPayload(user: User): {
         code: 'ACCOUNT_DEACTIVATED',
         accountStatus: 'deactivated',
         error: 'Your account is currently deactivated. Contact platform support to reactivate it.',
+      };
+    case 'deleted':
+      return {
+        code: 'ACCOUNT_DELETED',
+        accountStatus: 'deleted',
+        error: 'This account has been deleted. Contact platform support if you believe this is an error.',
       };
     case 'suspended':
     default:
@@ -159,7 +165,7 @@ export async function requireAuthWithOptions(
       return res.status(401).json({ error: 'User associated with token no longer exists.' });
     }
 
-    if (!isUserApprovedStatus(user.status)) {
+    if (isUserDeleted(user) || !isUserApprovedStatus(user.status)) {
       const rejection = getStatusRejectionPayload(user);
       return res.status(403).json(rejection);
     }
@@ -189,8 +195,8 @@ export async function requireTokenOnly(req: AuthenticatedRequest, res: Response,
   try {
     await db.ensureLoaded();
     const user = await db.findOrFetchUserById(payload.userId);
-    if (!user) {
-      return res.status(401).json({ error: 'User no longer exists.' });
+    if (!user || isUserDeleted(user)) {
+      return res.status(401).json({ error: 'User no longer exists or account is removed.' });
     }
     req.user = user;
     next();

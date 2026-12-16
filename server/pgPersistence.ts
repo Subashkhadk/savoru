@@ -1,4 +1,4 @@
-import { and, eq, or, sql } from 'drizzle-orm';
+import { and, asc, eq, or, sql } from 'drizzle-orm';
 import { pgDb, isCloudSqlConfigured } from '../src/db/index.ts';
 import * as schema from '../src/db/schema.ts';
 import type {
@@ -12,6 +12,9 @@ import type {
   EventItem,
   EventRegistration,
   KujiPrizeConfig,
+  MealPlanEntry,
+  MealPlanRecord,
+  MediaAttachment,
   MediaFileRecord,
   NotificationItem,
   PaymentTransaction,
@@ -64,6 +67,9 @@ function toUserRow(u: User) {
     rewardedPostIds: Array.isArray(u.rewardedPostIds) ? u.rewardedPostIds : [],
     subscription: (u.subscription || {}) as Record<string, any>,
     usage: (u.usage || {}) as Record<string, any>,
+    deletedAt: u.deletedAt ?? null,
+    deletedBy: u.deletedBy ?? null,
+    preDeleteStatus: u.preDeleteStatus ?? null,
   };
 }
 
@@ -128,6 +134,9 @@ function fromUserRow(row: typeof schema.users.$inferSelect): User {
             plannerUses: 0,
             monthlyPostCounts: {},
           },
+    deletedAt: row.deletedAt || undefined,
+    deletedBy: row.deletedBy || undefined,
+    preDeleteStatus: (row.preDeleteStatus as UserStatus) || undefined,
   };
 }
 
@@ -156,6 +165,61 @@ function toPostRow(p: PostItem) {
     repostOf: p.repostOf ?? null,
     createdAt: p.createdAt,
     updatedAt: p.updatedAt ?? null,
+    deletedAt: p.deletedAt ?? null,
+    deletedBy: p.deletedBy ?? null,
+    deletedScope: p.deletedScope ?? null,
+    preDeleteStatus: p.preDeleteStatus ?? null,
+  };
+}
+
+function toPostMediaRows(p: PostItem) {
+  const rawList: MediaAttachment[] =
+    Array.isArray(p.media) && p.media.length > 0
+      ? p.media
+      : p.videoUrl
+      ? [{ id: `pm-${p.id}-0`, url: p.videoUrl, mediaType: 'video' }]
+      : p.image
+      ? [{ id: `pm-${p.id}-0`, url: p.image, mediaType: 'image' }]
+      : [];
+
+  const seenIds = new Set<string>();
+  return rawList
+    .filter((m) => m && typeof m.url === 'string' && m.url.trim())
+    .map((m, idx) => {
+      let mediaId = (m.id && String(m.id).trim()) || `pm-${p.id}-${idx}`;
+      if (seenIds.has(mediaId)) {
+        mediaId = `${mediaId}-${idx}`;
+      }
+      seenIds.add(mediaId);
+      return {
+        id: mediaId,
+        postId: p.id,
+        url: m.url.trim(),
+        thumbnailUrl: m.thumbnailUrl ?? null,
+        mediaType: m.mediaType === 'video' ? 'video' : 'image',
+        caption: typeof m.caption === 'string' ? m.caption : '',
+        displayOrder: idx,
+        mimeType: m.mimeType ?? null,
+        size: typeof m.size === 'number' ? m.size : null,
+        name: m.name ?? null,
+        createdAt: m.createdAt || p.createdAt,
+      };
+    });
+}
+
+function fromPostMediaRow(row: typeof schema.postMedia.$inferSelect): MediaAttachment {
+  return {
+    id: row.id,
+    postId: row.postId,
+    url: row.url,
+    thumbnailUrl: row.thumbnailUrl || undefined,
+    mediaType: row.mediaType === 'video' ? 'video' : 'image',
+    caption: row.caption || '',
+    displayOrder: row.displayOrder,
+    createdAt: row.createdAt,
+    mimeType: row.mimeType || undefined,
+    size: typeof row.size === 'number' ? row.size : undefined,
+    name: row.name || undefined,
   };
 }
 
@@ -183,6 +247,10 @@ function fromPostRow(row: typeof schema.posts.$inferSelect): PostItem {
     repostOf: row.repostOf || undefined,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt || undefined,
+    deletedAt: row.deletedAt || undefined,
+    deletedBy: row.deletedBy || undefined,
+    deletedScope: (row.deletedScope as PostItem['deletedScope']) || undefined,
+    preDeleteStatus: (row.preDeleteStatus as PostItem['status']) || undefined,
   };
 }
 
@@ -224,6 +292,7 @@ class PgPersistenceManager {
       // Existing production/persistent database: NEVER reset or overwrite existing records!
       const [
         postsRows,
+        postMediaRows,
         likesRows,
         commentsRows,
         followsRows,
@@ -243,8 +312,10 @@ class PgPersistenceManager {
         pointResRows,
         settingsRows,
         migrationsRows,
+        mealPlanRows,
       ] = await Promise.all([
         pgDb.select().from(schema.posts),
+        pgDb.select().from(schema.postMedia).orderBy(asc(schema.postMedia.displayOrder)),
         pgDb.select().from(schema.postLikes),
         pgDb.select().from(schema.postComments),
         pgDb.select().from(schema.userFollows),
@@ -276,6 +347,7 @@ class PgPersistenceManager {
         pgDb.select().from(schema.pointReservations),
         pgDb.select().from(schema.appSettings),
         pgDb.select().from(schema.schemaMigrations),
+        pgDb.select().from(schema.mealPlans),
       ]);
 
       // Safe non-destructive migration: promote any legacy pending users without touching other fields
@@ -332,9 +404,46 @@ class PgPersistenceManager {
       };
 
       const users = existingUsers.map(fromUserRow);
+      const mediaByPostId = new Map<string, MediaAttachment[]>();
+      for (const pmRow of postMediaRows) {
+        const list = mediaByPostId.get(pmRow.postId) || [];
+        list.push(fromPostMediaRow(pmRow));
+        mediaByPostId.set(pmRow.postId, list);
+      }
+
       const posts = postsRows
-        .map(fromPostRow)
+        .map((row) => {
+          const parsedPost = fromPostRow(row);
+          const relationalMedia = mediaByPostId.get(parsedPost.id);
+          if (relationalMedia && relationalMedia.length > 0) {
+            parsedPost.media = relationalMedia.sort(
+              (a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0)
+            );
+          }
+          return parsedPost;
+        })
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+      // Non-destructively backfill post_media rows for any legacy posts lacking relational media records
+      if (!appliedVersions.has('v3-post-media-backfill')) {
+        const backfillRows = posts
+          .filter((p) => !mediaByPostId.has(p.id))
+          .flatMap((p) => toPostMediaRows(p));
+        if (backfillRows.length > 0) {
+          await pgDb
+            .insert(schema.postMedia)
+            .values(backfillRows)
+            .onConflictDoNothing();
+        }
+        await pgDb
+          .insert(schema.schemaMigrations)
+          .values({
+            version: 'v3-post-media-backfill',
+            description: 'Non-destructive backfill of relational post_media items for existing posts.',
+            appliedAt: new Date().toISOString(),
+          })
+          .onConflictDoNothing();
+      }
 
       // Deduplicate likes safely by (userId, postId)
       const validPostIds = new Set(posts.map((p) => p.id));
@@ -476,9 +585,13 @@ class PgPersistenceManager {
           price: k.price,
           count: k.count,
           emoji: k.emoji,
+          image: k.image || '',
+          category: k.category || 'Japanese',
           description: k.description,
           weight: k.weight,
           isActive: k.isActive,
+          createdAt: k.createdAt || undefined,
+          updatedAt: k.updatedAt || undefined,
         })),
         aiLogs: aiLogRows
           .map((l) => ({
@@ -565,6 +678,16 @@ class PgPersistenceManager {
           expiresAt: r.expiresAt,
           resolvedAt: r.resolvedAt || undefined,
         })),
+        mealPlans: mealPlanRows.map((mp) => ({
+          id: mp.id,
+          userId: mp.userId,
+          weekStartDate: mp.weekStartDate,
+          weekEndDate: mp.weekEndDate,
+          timezone: mp.timezone || 'Asia/Tokyo',
+          schedule: (mp.schedule || {}) as Record<string, MealPlanEntry[]>,
+          createdAt: mp.createdAt,
+          updatedAt: mp.updatedAt,
+        })),
         settings: mergedSettings,
       };
     } catch (error) {
@@ -586,6 +709,13 @@ class PgPersistenceManager {
           .insert(schema.posts)
           .values(seed.posts.map(toPostRow))
           .onConflictDoNothing();
+        const seedMediaRows = seed.posts.flatMap((p) => toPostMediaRows(p));
+        if (seedMediaRows.length > 0) {
+          await pgDb
+            .insert(schema.postMedia)
+            .values(seedMediaRows)
+            .onConflictDoNothing();
+        }
       }
       if (seed.likes.length > 0) {
         await pgDb
@@ -670,7 +800,18 @@ class PgPersistenceManager {
           .onConflictDoNothing();
       }
       if (seed.kujiPrizes.length > 0) {
-        await pgDb.insert(schema.kujiPrizes).values(seed.kujiPrizes).onConflictDoNothing();
+        await pgDb
+          .insert(schema.kujiPrizes)
+          .values(
+            seed.kujiPrizes.map((k) => ({
+              ...k,
+              image: k.image ?? '',
+              category: k.category ?? 'Japanese',
+              createdAt: k.createdAt ?? null,
+              updatedAt: k.updatedAt ?? null,
+            }))
+          )
+          .onConflictDoNothing();
       }
       if (seed.aiLogs.length > 0) {
         await pgDb
@@ -709,6 +850,12 @@ class PgPersistenceManager {
         await pgDb
           .insert(schema.pointReservations)
           .values(seed.pointReservations as any)
+          .onConflictDoNothing();
+      }
+      if (seed.mealPlans && seed.mealPlans.length > 0) {
+        await pgDb
+          .insert(schema.mealPlans)
+          .values(seed.mealPlans as any)
           .onConflictDoNothing();
       }
 
@@ -830,25 +977,52 @@ class PgPersistenceManager {
 
   public removeUser(id: string): void {
     this.enqueue(`deleteUser:${id}`, async () => {
+      const userPosts = await pgDb
+        .select({ id: schema.posts.id })
+        .from(schema.posts)
+        .where(eq(schema.posts.authorId, id));
+      for (const up of userPosts) {
+        await pgDb.delete(schema.postMedia).where(eq(schema.postMedia.postId, up.id));
+        await pgDb.delete(schema.postLikes).where(eq(schema.postLikes.postId, up.id));
+        await pgDb.delete(schema.postComments).where(eq(schema.postComments.postId, up.id));
+      }
+      await pgDb.delete(schema.posts).where(eq(schema.posts.authorId, id));
+      await pgDb.delete(schema.postLikes).where(eq(schema.postLikes.userId, id));
+      await pgDb.delete(schema.postComments).where(eq(schema.postComments.userId, id));
+      await pgDb
+        .delete(schema.userFollows)
+        .where(or(eq(schema.userFollows.followerId, id), eq(schema.userFollows.followingId, id)));
+      await pgDb.delete(schema.notifications).where(eq(schema.notifications.userId, id));
+      await pgDb.delete(schema.eventRegistrations).where(eq(schema.eventRegistrations.userId, id));
+      await pgDb.delete(schema.mealPlans).where(eq(schema.mealPlans.userId, id));
+      await pgDb.delete(schema.aiConversations).where(eq(schema.aiConversations.userId, id));
       await pgDb.delete(schema.users).where(eq(schema.users.id, id));
     });
   }
 
   public persistPost(post: PostItem): void {
     const row = toPostRow(post);
+    const mediaRows = toPostMediaRows(post);
     this.enqueue(`upsertPost:${post.id}`, async () => {
-      await pgDb
-        .insert(schema.posts)
-        .values(row)
-        .onConflictDoUpdate({
-          target: schema.posts.id,
-          set: row,
-        });
+      await pgDb.transaction(async (tx) => {
+        await tx
+          .insert(schema.posts)
+          .values(row)
+          .onConflictDoUpdate({
+            target: schema.posts.id,
+            set: row,
+          });
+        await tx.delete(schema.postMedia).where(eq(schema.postMedia.postId, post.id));
+        if (mediaRows.length > 0) {
+          await tx.insert(schema.postMedia).values(mediaRows);
+        }
+      });
     });
   }
 
   public removePost(id: string): void {
     this.enqueue(`deletePost:${id}`, async () => {
+      await pgDb.delete(schema.postMedia).where(eq(schema.postMedia.postId, id));
       await pgDb.delete(schema.postLikes).where(eq(schema.postLikes.postId, id));
       await pgDb.delete(schema.postComments).where(eq(schema.postComments.postId, id));
       await pgDb.delete(schema.posts).where(eq(schema.posts.id, id));
@@ -1008,6 +1182,12 @@ class PgPersistenceManager {
     });
   }
 
+  public removeMediaFileByUrl(url: string): void {
+    this.enqueue(`deleteMediaByUrl:${url}`, async () => {
+      await pgDb.delete(schema.mediaFiles).where(eq(schema.mediaFiles.url, url));
+    });
+  }
+
   public persistPayment(payment: PaymentTransaction): void {
     const row = {
       ...payment,
@@ -1148,14 +1328,77 @@ class PgPersistenceManager {
   }
 
   public persistKujiPrize(prize: KujiPrizeConfig): void {
+    const row = {
+      id: prize.id,
+      budgetTier: prize.budgetTier,
+      name: prize.name,
+      jpName: prize.jpName,
+      rarity: prize.rarity,
+      price: prize.price,
+      count: prize.count,
+      emoji: prize.emoji,
+      image: prize.image ?? '',
+      category: prize.category ?? 'Japanese',
+      description: prize.description,
+      weight: prize.weight,
+      isActive: prize.isActive,
+      createdAt: prize.createdAt ?? null,
+      updatedAt: prize.updatedAt ?? null,
+    };
     this.enqueue(`upsertKuji:${prize.id}`, async () => {
       await pgDb
         .insert(schema.kujiPrizes)
-        .values(prize)
+        .values(row)
         .onConflictDoUpdate({
           target: schema.kujiPrizes.id,
-          set: prize,
+          set: row,
         });
+    });
+  }
+
+  public removeKujiPrize(id: string): void {
+    this.enqueue(`deleteKuji:${id}`, async () => {
+      await pgDb.delete(schema.kujiPrizes).where(eq(schema.kujiPrizes.id, id));
+    });
+  }
+
+  public persistMealPlan(plan: MealPlanRecord): void {
+    const row = {
+      id: plan.id,
+      userId: plan.userId,
+      weekStartDate: plan.weekStartDate,
+      weekEndDate: plan.weekEndDate,
+      timezone: plan.timezone || 'Asia/Tokyo',
+      schedule: (plan.schedule || {}) as Record<string, schema.StoredMealPlanEntry[]>,
+      createdAt: plan.createdAt,
+      updatedAt: plan.updatedAt,
+    };
+    this.enqueue(`upsertMealPlan:${plan.userId}:${plan.weekStartDate}`, async () => {
+      await pgDb
+        .insert(schema.mealPlans)
+        .values(row)
+        .onConflictDoUpdate({
+          target: [schema.mealPlans.userId, schema.mealPlans.weekStartDate],
+          set: {
+            weekEndDate: row.weekEndDate,
+            timezone: row.timezone,
+            schedule: row.schedule,
+            updatedAt: row.updatedAt,
+          },
+        });
+    });
+  }
+
+  public removeMealPlan(userId: string, weekStartDate: string): void {
+    this.enqueue(`deleteMealPlan:${userId}:${weekStartDate}`, async () => {
+      await pgDb
+        .delete(schema.mealPlans)
+        .where(
+          and(
+            eq(schema.mealPlans.userId, userId),
+            eq(schema.mealPlans.weekStartDate, weekStartDate)
+          )
+        );
     });
   }
 

@@ -105,7 +105,7 @@ export interface PricingMetadata {
 export interface PointTransaction {
   id: string;
   userId: string;
-  type: 'earn_post' | 'reserve' | 'release' | 'redeem';
+  type: 'earn_post' | 'earn_quiz' | 'reserve' | 'release' | 'redeem' | 'admin_adjust' | 'refund';
   amount: number;
   yenValue: number;
   balanceAfter: number;

@@ -5,7 +5,6 @@ import {
   LogOut,
   PlusCircle,
   Camera,
-  Video,
   MapPin,
   UtensilsCrossed,
   Tag,
@@ -55,15 +54,7 @@ import {
   getCoverageBadgeInfo,
 } from '../components/LanguageSelector';
 import FollowListModal, { FollowListTab } from '../components/FollowListModal';
-
-const sampleFoodPhotos = [
-  { label: 'Himalayan Momo', url: 'https://images.unsplash.com/photo-1625937659734-026857106093?auto=format&fit=crop&q=80&w=800' },
-  { label: 'Edomae Sushi', url: 'https://images.unsplash.com/photo-1579871494447-9811cf80d66c?auto=format&fit=crop&q=80&w=800' },
-  { label: 'Tonkotsu Ramen', url: 'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?auto=format&fit=crop&q=80&w=800' },
-  { label: 'Hyderabadi Biryani', url: 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?auto=format&fit=crop&q=80&w=800' },
-  { label: 'Oaxacan Tacos', url: 'https://images.unsplash.com/photo-1565299585323-38d6b0865b47?auto=format&fit=crop&q=80&w=800' },
-  { label: 'Wood-Fired Pizza', url: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&q=80&w=800' },
-];
+import MultiMediaEditor, { PRESET_FOOD_PHOTOS } from '../components/MultiMediaEditor';
 
 export default function ProfilePage() {
   const { t } = useTranslation();
@@ -108,9 +99,9 @@ export default function ProfilePage() {
   const [hashtagsInput, setHashtagsInput] = useState('');
   const [categories, setCategories] = useState<Array<{ id: string; name: string }>>([]);
   const [mediaList, setMediaList] = useState<MediaAttachment[]>([]);
-  const [presetUrl, setPresetUrl] = useState(sampleFoodPhotos[0].url);
+  const [presetUrl, setPresetUrl] = useState(PRESET_FOOD_PHOTOS[0].url);
+  const [presetCaption, setPresetCaption] = useState('');
   const [uploadingMedia, setUploadingMedia] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [formMsg, setFormMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -237,6 +228,11 @@ export default function ProfilePage() {
     );
   });
 
+  useSocialEvent('post:updated', (payload) => {
+    if (!payload?.post) return;
+    setUserPosts((prev) => prev.map((p) => (p.id === payload.post.id ? payload.post : p)));
+  });
+
   // Reconcile Stripe Checkout redirect (?subscription=success|canceled&session_id=...)
   useEffect(() => {
     const subParam = searchParams.get('subscription');
@@ -307,26 +303,6 @@ export default function ProfilePage() {
     }
   }, [searchParams]);
 
-  const handleFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const fileList = e.target.files;
-    if (!fileList || fileList.length === 0) return;
-    setFormMsg(null);
-    setUploadingMedia(true);
-    setUploadProgress(0);
-    try {
-      const res = await mediaService.uploadFiles(Array.from(fileList), (pct) => setUploadProgress(pct));
-      setMediaList((prev) => [...prev, ...(res.data?.files || [])]);
-    } catch (err: any) {
-      setFormMsg({
-        type: 'error',
-        text: err.response?.data?.error || 'Upload failed. Max 10MB image or 50MB video.',
-      });
-    } finally {
-      setUploadingMedia(false);
-      e.target.value = '';
-    }
-  };
-
   const handleCreatePost = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isAuthenticatedActive) {
@@ -336,8 +312,8 @@ export default function ProfilePage() {
       });
       return;
     }
-    if (!dish.trim() || !description.trim()) {
-      setFormMsg({ type: 'error', text: 'Dish name and description are required.' });
+    if (!dish.trim()) {
+      setFormMsg({ type: 'error', text: 'Dish name is required.' });
       return;
     }
 
@@ -347,8 +323,20 @@ export default function ProfilePage() {
 
       const effectiveMedia: MediaAttachment[] =
         mediaList.length > 0
-          ? mediaList
-          : [{ id: `preset-${Date.now()}`, url: presetUrl, mediaType: 'image' }];
+          ? mediaList.map((m, idx) => ({
+              ...m,
+              caption: typeof m.caption === 'string' ? m.caption.trim() : '',
+              displayOrder: idx,
+            }))
+          : [
+              {
+                id: `preset-${Date.now()}`,
+                url: presetUrl,
+                mediaType: 'image',
+                caption: presetCaption.trim(),
+                displayOrder: 0,
+              },
+            ];
 
       const res = await postService.createPost({
         dish: dish.trim(),
@@ -377,6 +365,7 @@ export default function ProfilePage() {
       setDescription('');
       setHashtagsInput('');
       setMediaList([]);
+      setPresetCaption('');
       setTimeout(() => {
         setFormMsg(null);
         setActiveTab('posts');
@@ -1079,79 +1068,25 @@ export default function ProfilePage() {
                 </div>
               )}
 
-              {/* Multipart Photo & Video Upload */}
+              {/* Multi-Photo / Video Upload with Individual Captions & Reordering */}
               <div className="space-y-2">
                 <label className="block text-xs font-bold uppercase tracking-wider text-gray-600">
-                  Photos & Videos
+                  Photos &amp; Videos
                 </label>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <label className="cursor-pointer py-2.5 px-3 rounded-xl border-2 border-dashed border-gray-200 hover:border-[var(--color-brand-primary)] text-xs font-bold text-gray-700 flex items-center justify-center gap-2">
-                    <Camera size={15} className="text-[var(--color-brand-primary)]" />
-                    <span>Upload Photos</span>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      multiple
-                      onChange={handleFilesSelected}
-                      className="hidden"
-                    />
-                  </label>
-                  <label className="cursor-pointer py-2.5 px-3 rounded-xl border-2 border-dashed border-gray-200 hover:border-amber-500 text-xs font-bold text-gray-700 flex items-center justify-center gap-2">
-                    <Video size={15} className="text-amber-600" />
-                    <span>Upload Videos</span>
-                    <input
-                      type="file"
-                      accept="video/mp4,video/webm,video/quicktime"
-                      multiple
-                      onChange={handleFilesSelected}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-
-                {uploadingMedia && (
-                  <div className="text-[11px] font-semibold text-gray-600">
-                    Uploading media... {uploadProgress}%
-                  </div>
-                )}
-
-                {mediaList.length > 0 ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    {mediaList.map((m) => (
-                      <div key={m.id} className="relative rounded-xl overflow-hidden aspect-video bg-black border">
-                        {m.mediaType === 'video' ? (
-                          <video src={m.url} controls playsInline className="w-full h-full object-cover" />
-                        ) : (
-                          <img src={m.url} alt="" className="w-full h-full object-cover" />
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setMediaList((prev) => prev.filter((x) => x.id !== m.id))}
-                          className="absolute top-1 right-1 p-1 rounded-full bg-black/70 text-white"
-                        >
-                          <Trash2 size={11} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 pt-1">
-                    {sampleFoodPhotos.map((item) => (
-                      <button
-                        key={item.label}
-                        type="button"
-                        onClick={() => setPresetUrl(item.url)}
-                        className={`relative rounded-xl overflow-hidden aspect-square border-2 transition ${
-                          presetUrl === item.url
-                            ? 'border-[var(--color-brand-primary)] ring-2 ring-[var(--color-brand-primary)]/30 scale-95'
-                            : 'border-transparent opacity-80 hover:opacity-100'
-                        }`}
-                      >
-                        <img src={item.url} alt={item.label} className="w-full h-full object-cover" />
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <MultiMediaEditor
+                  mediaList={mediaList}
+                  onChange={setMediaList}
+                  showPresetsWhenEmpty
+                  selectedPresetUrl={presetUrl}
+                  onSelectPresetUrl={setPresetUrl}
+                  presetCaption={presetCaption}
+                  onPresetCaptionChange={setPresetCaption}
+                  onUploadStateChange={setUploadingMedia}
+                  onError={(msg) => {
+                    if (msg) setFormMsg({ type: 'error', text: msg });
+                  }}
+                  compact
+                />
               </div>
 
               <div>
@@ -1228,14 +1163,14 @@ export default function ProfilePage() {
 
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 mb-1">
-                  Tasting Notes & Culinary Story *
+                  Tasting Notes &amp; Main Caption{' '}
+                  <span className="font-semibold text-gray-400 normal-case">(Optional)</span>
                 </label>
                 <textarea
-                  required
                   rows={3}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Tell food lovers about the flavor profile, ingredients, or experience..."
+                  placeholder="Optional overall tasting notes (you can also write captions for each photo/video above)..."
                   className="w-full px-3.5 py-2.5 rounded-xl text-sm border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[var(--color-brand-primary)]/30 focus:border-[var(--color-brand-primary)]"
                 />
               </div>
@@ -1344,7 +1279,7 @@ export default function ProfilePage() {
             </div>
             <div className="lg:col-span-2">
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {sampleFoodPhotos.map((item, i) => (
+                {PRESET_FOOD_PHOTOS.map((item, i) => (
                   <div
                     key={i}
                     className="relative aspect-square rounded-2xl overflow-hidden border border-gray-100 group shadow-xs"

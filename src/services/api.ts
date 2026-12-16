@@ -19,10 +19,16 @@ api.interceptors.request.use((config) => {
 
 export interface MediaAttachment {
   id: string;
+  postId?: string;
   url: string;
   mediaType: 'image' | 'video';
+  caption?: string;
+  displayOrder?: number;
+  createdAt?: string;
   mimeType?: string;
   thumbnailUrl?: string;
+  size?: number;
+  name?: string;
 }
 
 export interface SocialPost {
@@ -201,7 +207,7 @@ export const postService = {
   getPostById: (id: string) => api.get<SocialPost>(`/posts/${encodeURIComponent(id)}`),
   createPost: (data: {
     dish: string;
-    description: string;
+    description?: string;
     location?: string;
     locationCountry?: string;
     locationCity?: string;
@@ -221,11 +227,18 @@ export const postService = {
       dish?: string;
       description?: string;
       location?: string;
+      locationCountry?: string;
+      locationCity?: string;
+      locationLat?: number;
+      locationLng?: number;
       category?: string;
+      media?: MediaAttachment[];
+      image?: string;
+      videoUrl?: string;
       hashtags?: string[] | string;
       status?: 'published' | 'draft';
     }
-  ) => api.patch(`/posts/${id}`, data),
+  ) => api.patch<SocialPost>(`/posts/${id}`, data),
   deletePost: (id: string) => api.delete(`/posts/${id}`),
   toggleLike: (id: string) =>
     api.post<{ liked: boolean; postId: string; likesCount: number; likedUsersPreview: any[] }>(
@@ -575,6 +588,215 @@ export const translationService = {
         failed?: boolean;
       }>;
     }>('/translate', params),
+};
+
+export interface MealPlanEntryDto {
+  id: string;
+  postId?: string;
+  dish: string;
+  image?: string;
+  category?: string;
+  location?: string;
+  description?: string;
+  authorId?: string;
+  authorUsername?: string;
+  authorName?: string;
+  authorAvatar?: string;
+  addedAt: string;
+}
+
+export interface MealPlanRecommendationDto {
+  postId: string;
+  dish: string;
+  image: string;
+  category: string;
+  location: string;
+  description: string;
+  hashtags: string[];
+  likesCount: number;
+  createdAt: string;
+  author: {
+    id: string;
+    username: string;
+    name: string;
+    avatar: string;
+  };
+}
+
+export interface MealPlanWeekPayload {
+  weekStartDate: string;
+  weekEndDate: string;
+  todayDate: string;
+  todayDayKey: 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat' | 'Sun';
+  timezone: string;
+  days: Array<{ dayKey: 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat' | 'Sun'; date: string }>;
+  schedule: Record<string, MealPlanEntryDto[]>;
+  updatedAt: string | null;
+  hasSavedPlan: boolean;
+  historyCount?: number;
+}
+
+export const mealPlannerService = {
+  getRecommendations: (params?: { q?: string; category?: string }) =>
+    api.get<{
+      recommendations: MealPlanRecommendationDto[];
+      total: number;
+      categories: string[];
+    }>('/meal-planner/recommendations', { params }),
+  getCurrentWeekPlan: () => api.get<MealPlanWeekPayload>('/meal-planner/current'),
+  saveCurrentWeekPlan: (schedule: Record<string, MealPlanEntryDto[]>) =>
+    api.put<MealPlanWeekPayload>('/meal-planner/current', { schedule }),
+  clearCurrentWeekPlan: () =>
+    api.delete<MealPlanWeekPayload & { cleared: boolean }>('/meal-planner/current'),
+};
+
+export interface KujiDishDto {
+  id: string;
+  budgetTier: string;
+  name: string;
+  jpName: string;
+  rarity: 'S' | 'A' | 'B' | 'C';
+  price: string;
+  count: number;
+  emoji: string;
+  image?: string;
+  category?: string;
+  description: string;
+  weight: number;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export const kujiService = {
+  getDishes: (params?: { budget?: string; category?: string }) =>
+    api.get<{
+      dishes: KujiDishDto[];
+      budgetTiers: string[];
+      categories: string[];
+      totalActive: number;
+    }>('/public/kuji', { params }),
+  draw: (budget: number | string) =>
+    api.post<{
+      prize: KujiDishDto;
+      matchedTier: string;
+      poolSize: number;
+    }>('/public/kuji/draw', { budget }),
+};
+
+export interface QuizStepStatusDto {
+  questionOrder: number;
+  status: 'answered' | 'current' | 'locked';
+  isCorrect?: boolean;
+}
+
+export interface QuizQuestionPublicDto {
+  id: string;
+  questionOrder: number;
+  category: string;
+  prompt: string;
+  options: string[];
+  imageUrl: string | null;
+}
+
+export interface QuizAnsweredQuestionDto extends QuizQuestionPublicDto {
+  selectedIndex: number;
+  isCorrect: boolean;
+  correctIndex: number;
+  explanation: string;
+  answeredAt: string;
+}
+
+export interface QuizResultSummaryDto {
+  isPerfect: boolean;
+  score: number;
+  totalQuestions: number;
+  title: string;
+  message: string;
+  subtext: string;
+}
+
+export interface TodayQuizPayloadDto {
+  available: boolean;
+  requiresAuth?: boolean;
+  date: string;
+  timezone: string;
+  message?: string;
+  rewardPointsPerPerfect?: number;
+  quiz?: {
+    id: string;
+    title: string;
+    category: string;
+    scheduledDate: string;
+    totalQuestions: number;
+  };
+  attempt?: {
+    id: string | null;
+    status: 'not_started' | 'in_progress' | 'completed';
+    currentStep: number;
+    answeredCount: number;
+    score: number;
+    pointAwarded: boolean;
+    startedAt: string | null;
+    completedAt: string | null;
+  } | null;
+  steps?: QuizStepStatusDto[];
+  answeredQuestions?: QuizAnsweredQuestionDto[];
+  currentQuestion?: QuizQuestionPublicDto | null;
+  resultSummary?: QuizResultSummaryDto | null;
+  userPoints?: {
+    rewardPoints: number;
+    availablePoints: number;
+  };
+}
+
+export interface QuizAnswerSubmitResponseDto {
+  date: string;
+  timezone: string;
+  questionId: string;
+  questionOrder: number;
+  selectedIndex: number;
+  isCorrect: boolean;
+  correctIndex: number;
+  explanation: string;
+  attempt: {
+    id: string;
+    status: 'in_progress' | 'completed';
+    currentStep: number;
+    answeredCount: number;
+    score: number;
+    pointAwarded: boolean;
+    completedAt: string | null;
+  };
+  justAwardedPoint: boolean;
+  resultSummary: QuizResultSummaryDto | null;
+  userPoints: {
+    rewardPoints: number;
+    availablePoints: number;
+  };
+}
+
+export interface UserQuizHistoryItemDto {
+  attemptId: string;
+  quizId: string;
+  quizDate: string;
+  status: 'in_progress' | 'completed';
+  score: number;
+  pointAwarded: boolean;
+  startedAt: string;
+  completedAt: string | null;
+  quizTitle: string;
+  quizCategory: string;
+}
+
+export const dailyQuizService = {
+  getToday: () => api.get<TodayQuizPayloadDto>('/quiz/today'),
+  submitAnswer: (params: { questionId: string; selectedIndex: number; date?: string }) =>
+    api.post<QuizAnswerSubmitResponseDto>('/quiz/today/answer', params),
+  getHistory: () =>
+    api.get<{ todayDate: string; timezone: string; history: UserQuizHistoryItemDto[] }>(
+      '/quiz/history'
+    ),
 };
 
 export default api;

@@ -17,8 +17,6 @@ import {
   Edit2,
   Trash2,
   Flag,
-  ChevronLeft,
-  ChevronRight,
   Loader2,
   Check,
   X,
@@ -32,6 +30,8 @@ import { useContentTranslation } from '../hooks/useContentTranslation';
 import { TranslateActionBar } from '../components/TranslateControl';
 import { useSavedRecipes } from '../hooks/useSavedRecipes';
 import NutritionInfo from '../components/NutritionInfo';
+import SwipeableMediaCarousel from '../components/SwipeableMediaCarousel';
+import EditPostModal from '../components/EditPostModal';
 import { getProfilePath } from '../utils/profileLinks';
 
 const COMMENTS_PAGE_SIZE = 10;
@@ -50,12 +50,22 @@ export default function PostDetailPage() {
 
   const [loadingPost, setLoadingPost] = useState(true);
   const [postError, setPostError] = useState<string | null>(null);
-  const [activeMediaIdx, setActiveMediaIdx] = useState(0);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
+  const mediaItems = React.useMemo(() => {
+    if (!post) return [];
+    if (post.media && post.media.length > 0) {
+      return [...post.media].sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+    }
+    if (post.videoUrl) {
+      return [{ id: `vid-${post.id}`, url: post.videoUrl, mediaType: 'video' as const, caption: '' }];
+    }
+    return [{ id: `img-${post.id}`, url: post.image, mediaType: 'image' as const, caption: '' }];
+  }, [post]);
+
   const postTranslateInputs = React.useMemo(
-    () => [post?.dish || '', post?.description || ''],
-    [post?.dish, post?.description]
+    () => [post?.dish || '', post?.description || '', ...mediaItems.map((m) => m.caption || '')],
+    [post?.dish, post?.description, mediaItems]
   );
   const {
     status: postTransStatus,
@@ -65,6 +75,17 @@ export default function PostDetailPage() {
     errorMsg: postTransError,
     triggerTranslate: handleTranslatePost,
   } = useContentTranslation(postTranslateInputs);
+
+  const translatedMediaCaptions = React.useMemo(() => {
+    const map: Record<string, string> = {};
+    mediaItems.forEach((m, idx) => {
+      const translated = translatedPostTexts[2 + idx];
+      if (m.id && translated) {
+        map[m.id] = translated;
+      }
+    });
+    return map;
+  }, [mediaItems, translatedPostTexts]);
 
   // Like state
   const [likePending, setLikePending] = useState(false);
@@ -95,10 +116,6 @@ export default function PostDetailPage() {
 
   // Edit post modal
   const [isEditingPost, setIsEditingPost] = useState(false);
-  const [editDish, setEditDish] = useState('');
-  const [editDesc, setEditDesc] = useState('');
-  const [editLoc, setEditLoc] = useState('');
-  const [savingPost, setSavingPost] = useState(false);
 
   // Report modal
   const [isReporting, setIsReporting] = useState(false);
@@ -116,7 +133,6 @@ export default function PostDetailPage() {
     setLoadingPost(true);
     setLoadingComments(true);
     setPostError(null);
-    setActiveMediaIdx(0);
     try {
       const [postRes, commentsRes] = await Promise.all([
         postService.getPostById(postId),
@@ -419,26 +435,6 @@ export default function PostDetailPage() {
     }
   };
 
-  const handleSavePostEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!post) return;
-    setSavingPost(true);
-    try {
-      const res = await postService.updatePost(post.id, {
-        dish: editDish.trim(),
-        description: editDesc.trim(),
-        location: editLoc.trim(),
-      });
-      setPost(res.data);
-      setIsEditingPost(false);
-      showToast('Post updated successfully.');
-    } catch (err: any) {
-      showToast(err?.response?.data?.error || 'Failed to update post.');
-    } finally {
-      setSavingPost(false);
-    }
-  };
-
   const handleDeletePost = async () => {
     if (!post) return;
     try {
@@ -525,14 +521,6 @@ export default function PostDetailPage() {
     );
   }
 
-  const mediaItems =
-    post.media && post.media.length > 0
-      ? post.media
-      : post.videoUrl
-      ? [{ id: 'vid', url: post.videoUrl, mediaType: 'video' as const }]
-      : [{ id: 'img', url: post.image, mediaType: 'image' as const }];
-
-  const currentMedia = mediaItems[activeMediaIdx] || mediaItems[0];
   const isOwnerOrAdmin =
     Boolean(user) &&
     (user!.id === post.author.id || user!.role === 'admin' || user!.role === 'super_admin');
@@ -582,76 +570,21 @@ export default function PostDetailPage() {
 
       {/* Facebook-Style Dedicated Post Detail View (Split Media + Discussion Panel on Desktop, Full-Screen Stacked on Mobile) */}
       <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden grid grid-cols-1 lg:grid-cols-12">
-        {/* Left Media Stage */}
-        <div className="lg:col-span-7 bg-black flex flex-col justify-between relative min-h-[300px] sm:min-h-[440px] lg:min-h-[620px]">
-          <div className="relative flex-1 flex items-center justify-center overflow-hidden">
-            {currentMedia?.mediaType === 'video' ? (
-              <video
-                src={currentMedia.url}
-                controls
-                playsInline
-                preload="metadata"
-                className="w-full max-h-[75vh] object-contain bg-black"
-              />
-            ) : (
-              <img
-                src={currentMedia?.url || post.image}
-                alt={post.dish}
-                referrerPolicy="no-referrer"
-                className="w-full max-h-[75vh] object-contain bg-black"
-              />
-            )}
-
-            {post.category && (
-              <span className="absolute top-3.5 left-3.5 text-xs font-bold px-3 py-1 rounded-full bg-black/65 text-white backdrop-blur-xs">
-                {post.category}
-              </span>
-            )}
-
-            {mediaItems.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setActiveMediaIdx((idx) => (idx - 1 + mediaItems.length) % mediaItems.length)
-                  }
-                  aria-label="Previous media"
-                  className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center transition"
-                >
-                  <ChevronLeft size={20} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveMediaIdx((idx) => (idx + 1) % mediaItems.length)}
-                  aria-label="Next media"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center transition"
-                >
-                  <ChevronRight size={20} />
-                </button>
-              </>
-            )}
-          </div>
-
-          {mediaItems.length > 1 && (
-            <div className="flex items-center justify-center gap-2 p-3 bg-black/90 border-t border-white/10 overflow-x-auto">
-              {mediaItems.map((m, idx) => (
-                <button
-                  key={m.id || idx}
-                  type="button"
-                  onClick={() => setActiveMediaIdx(idx)}
-                  className={`w-12 h-12 rounded-lg overflow-hidden border-2 transition flex-shrink-0 ${
-                    idx === activeMediaIdx ? 'border-amber-400 scale-105' : 'border-transparent opacity-60 hover:opacity-90'
-                  }`}
-                >
-                  {m.mediaType === 'video' ? (
-                    <video src={m.url} className="w-full h-full object-cover" />
-                  ) : (
-                    <img src={m.url} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
-                  )}
-                </button>
-              ))}
-            </div>
-          )}
+        {/* Left Media Stage (Swipeable + Individual Captions + Full-Screen Lightbox) */}
+        <div className="lg:col-span-7 bg-black flex flex-col justify-center">
+          <SwipeableMediaCarousel
+            mediaItems={mediaItems}
+            fallbackImage={post.image}
+            dishTitle={post.dish}
+            category={post.category}
+            postId={post.id}
+            translatedCaptions={translatedMediaCaptions}
+            isTranslated={isPostTranslated}
+            aspectClass="h-[320px] sm:h-[440px] lg:h-[580px]"
+            objectFit="contain"
+            showOpenPostLink={false}
+            captionPanelVariant="dark"
+          />
         </div>
 
         {/* Right Details, Engagement & Chronological Comments Panel */}
@@ -718,12 +651,7 @@ export default function PostDetailPage() {
                 <>
                   <button
                     type="button"
-                    onClick={() => {
-                      setEditDish(post.dish);
-                      setEditDesc(post.description);
-                      setEditLoc(post.location);
-                      setIsEditingPost(true);
-                    }}
+                    onClick={() => setIsEditingPost(true)}
                     className="p-2 rounded-lg text-gray-500 hover:text-amber-600 hover:bg-amber-50 transition"
                     title="Edit post"
                   >
@@ -785,18 +713,22 @@ export default function PostDetailPage() {
                       {post.dish}
                     </p>
                   )}
-                  <p dir="auto" className="text-sm text-gray-700 leading-relaxed whitespace-pre-line break-words">
-                    {translatedPostTexts[1]}
-                  </p>
+                  {translatedPostTexts[1] && (
+                    <p dir="auto" className="text-sm text-gray-700 leading-relaxed whitespace-pre-line break-words">
+                      {translatedPostTexts[1]}
+                    </p>
+                  )}
                 </div>
               ) : (
                 <>
                   <h1 dir="auto" className="text-xl sm:text-2xl font-black text-gray-900 leading-tight break-words">
                     {post.dish}
                   </h1>
-                  <p dir="auto" className="text-sm text-gray-700 leading-relaxed whitespace-pre-line break-words">
-                    {post.description}
-                  </p>
+                  {post.description && post.description.trim() && (
+                    <p dir="auto" className="text-sm text-gray-700 leading-relaxed whitespace-pre-line break-words">
+                      {post.description}
+                    </p>
+                  )}
                 </>
               )}
 
@@ -1222,58 +1154,16 @@ export default function PostDetailPage() {
         </div>
       )}
 
-      {/* Edit Post Modal */}
-      {isEditingPost && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <form onSubmit={handleSavePostEdit} className="bg-white rounded-2xl w-full max-w-md p-5 space-y-3 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <h4 className="font-black text-sm text-gray-900">Edit Dish Post</h4>
-              <button type="button" onClick={() => setIsEditingPost(false)} className="text-gray-400">
-                <X size={16} />
-              </button>
-            </div>
-            <input
-              type="text"
-              required
-              value={editDish}
-              onChange={(e) => setEditDish(e.target.value)}
-              className="w-full px-3 py-2 text-sm border rounded-xl"
-              placeholder="Dish name"
-            />
-            <input
-              type="text"
-              value={editLoc}
-              onChange={(e) => setEditLoc(e.target.value)}
-              className="w-full px-3 py-2 text-sm border rounded-xl"
-              placeholder="Location"
-            />
-            <textarea
-              required
-              rows={4}
-              value={editDesc}
-              onChange={(e) => setEditDesc(e.target.value)}
-              className="w-full px-3 py-2 text-sm border rounded-xl"
-              placeholder="Caption"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setIsEditingPost(false)}
-                className="px-4 py-2 rounded-xl border text-xs font-bold text-gray-600"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={savingPost}
-                className="px-4 py-2 rounded-xl bg-[var(--color-brand-primary)] text-white text-xs font-bold"
-              >
-                {savingPost ? 'Saving...' : 'Save Changes'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      {/* Full Edit Post Modal (Details + Media + Individual Captions) */}
+      <EditPostModal
+        post={post}
+        isOpen={isEditingPost}
+        onClose={() => setIsEditingPost(false)}
+        onSaved={(updated) => {
+          setPost(updated);
+          showToast('Post updated successfully.');
+        }}
+      />
 
       {/* Report Post Modal */}
       {isReporting && (

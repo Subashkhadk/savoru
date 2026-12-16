@@ -26,6 +26,8 @@ import { postService, socialService, SocialPost, PostCommentItem } from '../serv
 import { useContentTranslation } from '../hooks/useContentTranslation';
 import { TranslateActionBar } from './TranslateControl';
 import NutritionInfo from './NutritionInfo';
+import SwipeableMediaCarousel from './SwipeableMediaCarousel';
+import EditPostModal from './EditPostModal';
 import { getProfilePath, saveFeedScrollPosition } from '../utils/profileLinks';
 
 export type Post = SocialPost;
@@ -52,12 +54,21 @@ export default function FoodCard({
   const postRef = useRef<SocialPost>(initialPost);
   postRef.current = post;
 
-  const [activeMediaIdx, setActiveMediaIdx] = useState(0);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
 
+  const mediaItems = React.useMemo(() => {
+    if (post.media && post.media.length > 0) {
+      return [...post.media].sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
+    }
+    if (post.videoUrl) {
+      return [{ id: `vid-${post.id}`, url: post.videoUrl, mediaType: 'video' as const, caption: '' }];
+    }
+    return [{ id: `img-${post.id}`, url: post.image, mediaType: 'image' as const, caption: '' }];
+  }, [post.media, post.videoUrl, post.image, post.id]);
+
   const postTranslateInputs = React.useMemo(
-    () => [post.dish, post.description],
-    [post.dish, post.description]
+    () => [post.dish, post.description || '', ...mediaItems.map((m) => m.caption || '')],
+    [post.dish, post.description, mediaItems]
   );
   const {
     status: postTransStatus,
@@ -67,6 +78,17 @@ export default function FoodCard({
     errorMsg: postTransError,
     triggerTranslate: handleTranslatePost,
   } = useContentTranslation(postTranslateInputs);
+
+  const translatedMediaCaptions = React.useMemo(() => {
+    const map: Record<string, string> = {};
+    mediaItems.forEach((m, idx) => {
+      const translated = translatedPostTexts[2 + idx];
+      if (m.id && translated) {
+        map[m.id] = translated;
+      }
+    });
+    return map;
+  }, [mediaItems, translatedPostTexts]);
 
   // Like state
   const [likePending, setLikePending] = useState(false);
@@ -90,10 +112,6 @@ export default function FoodCard({
 
   // Edit Post Modal
   const [isEditingPost, setIsEditingPost] = useState(false);
-  const [editDish, setEditDish] = useState(post.dish);
-  const [editDesc, setEditDesc] = useState(post.description);
-  const [editLoc, setEditLoc] = useState(post.location);
-  const [savingPost, setSavingPost] = useState(false);
 
   // Report Post Modal
   const [isReporting, setIsReporting] = useState(false);
@@ -156,6 +174,12 @@ export default function FoodCard({
     );
   });
 
+  useSocialEvent('post:updated', (payload) => {
+    if (!payload?.post || payload.post.id !== postRef.current.id) return;
+    setPost(payload.post);
+    onPostUpdated?.(payload.post);
+  });
+
   useSocialEvent('comment:deleted', (payload) => {
     if (payload?.postId !== post.id) return;
     setPost((prev) => ({ ...prev, commentsCount: payload.commentsCount }));
@@ -164,14 +188,6 @@ export default function FoodCard({
     );
   });
 
-  const mediaItems =
-    post.media && post.media.length > 0
-      ? post.media
-      : post.videoUrl
-      ? [{ id: 'vid', url: post.videoUrl, mediaType: 'video' as const }]
-      : [{ id: 'img', url: post.image, mediaType: 'image' as const }];
-
-  const currentMedia = mediaItems[activeMediaIdx] || mediaItems[0];
   const isOwnerOrAdmin =
     Boolean(user) &&
     (user!.id === post.author.id || user!.role === 'admin' || user!.role === 'super_admin');
@@ -367,26 +383,6 @@ export default function FoodCard({
     }
   };
 
-  const handleSavePostEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingPost(true);
-    try {
-      const res = await postService.updatePost(post.id, {
-        dish: editDish.trim(),
-        description: editDesc.trim(),
-        location: editLoc.trim(),
-      });
-      setPost(res.data);
-      setIsEditingPost(false);
-      onPostUpdated?.(res.data);
-      showToast('Post updated successfully.');
-    } catch (err: any) {
-      showToast(err.response?.data?.error || 'Failed to update post.');
-    } finally {
-      setSavingPost(false);
-    }
-  };
-
   const handleDeletePost = async () => {
     try {
       await postService.deletePost(post.id);
@@ -529,58 +525,19 @@ export default function FoodCard({
         </div>
       </div>
 
-      {/* Media Viewer (Photo or Video with Gallery Dots) */}
-      <div className="relative bg-black group">
-        {currentMedia?.mediaType === 'video' ? (
-          <>
-            <video
-              src={currentMedia.url}
-              controls
-              playsInline
-              preload="metadata"
-              className="w-full h-64 sm:h-72 object-cover bg-black"
-            />
-            <Link
-              to={`/posts/${post.id}`}
-              onClick={saveFeedScrollPosition}
-              className="absolute top-2.5 right-2.5 text-[10px] font-bold px-2.5 py-1 rounded-full bg-black/65 hover:bg-black/85 text-white backdrop-blur-xs transition"
-            >
-              Open Post
-            </Link>
-          </>
-        ) : (
-          <Link to={`/posts/${post.id}`} onClick={saveFeedScrollPosition} className="block">
-            <img
-              src={currentMedia?.url || post.image}
-              alt={post.dish}
-              referrerPolicy="no-referrer"
-              className="w-full h-64 sm:h-72 object-cover group-hover:opacity-95 transition"
-            />
-          </Link>
-        )}
-
-        {post.category && (
-          <span className="absolute top-2.5 left-2.5 text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-black/60 text-white backdrop-blur-xs pointer-events-none">
-            {post.category}
-          </span>
-        )}
-
-        {mediaItems.length > 1 && (
-          <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 flex items-center gap-1.5 bg-black/50 px-2.5 py-1 rounded-full">
-            {mediaItems.map((m, idx) => (
-              <button
-                key={m.id || idx}
-                type="button"
-                onClick={() => setActiveMediaIdx(idx)}
-                className={`w-2 h-2 rounded-full transition ${
-                  idx === activeMediaIdx ? 'bg-amber-400 scale-110' : 'bg-white/50'
-                }`}
-                aria-label={`Media ${idx + 1}`}
-              />
-            ))}
-          </div>
-        )}
-      </div>
+      {/* Swipeable Multi-Media Carousel & Active Media Individual Caption */}
+      <SwipeableMediaCarousel
+        mediaItems={mediaItems}
+        fallbackImage={post.image}
+        dishTitle={post.dish}
+        category={post.category}
+        postId={post.id}
+        translatedCaptions={translatedMediaCaptions}
+        isTranslated={isPostTranslated}
+        aspectClass="h-64 sm:h-72"
+        objectFit="cover"
+        showOpenPostLink
+      />
 
       {/* Body */}
       <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between space-y-3">
@@ -604,18 +561,22 @@ export default function FoodCard({
                     {post.dish}
                   </p>
                 )}
-                <p dir="auto" className="text-sm text-gray-700 leading-relaxed whitespace-pre-line break-words">
-                  {translatedPostTexts[1]}
-                </p>
+                {translatedPostTexts[1] && (
+                  <p dir="auto" className="text-sm text-gray-700 leading-relaxed whitespace-pre-line break-words">
+                    {translatedPostTexts[1]}
+                  </p>
+                )}
               </div>
             ) : (
               <>
                 <h3 dir="auto" className="text-base sm:text-lg font-extrabold text-gray-900 group-hover/title:text-[var(--color-brand-primary)] transition mb-1 leading-snug break-words">
                   {post.dish}
                 </h3>
-                <p dir="auto" className="text-sm text-gray-700 leading-relaxed mb-2 line-clamp-3 whitespace-pre-line break-words">
-                  {post.description}
-                </p>
+                {post.description && post.description.trim() && (
+                  <p dir="auto" className="text-sm text-gray-700 leading-relaxed mb-2 line-clamp-3 whitespace-pre-line break-words">
+                    {post.description}
+                  </p>
+                )}
               </>
             )}
           </Link>
@@ -744,12 +705,7 @@ export default function FoodCard({
                 <>
                   <button
                     type="button"
-                    onClick={() => {
-                      setEditDish(post.dish);
-                      setEditDesc(post.description);
-                      setEditLoc(post.location);
-                      setIsEditingPost(true);
-                    }}
+                    onClick={() => setIsEditingPost(true)}
                     className="hover:text-amber-600 transition"
                     title="Edit post"
                   >
@@ -997,58 +953,17 @@ export default function FoodCard({
         </div>
       )}
 
-      {/* Edit Post Modal */}
-      {isEditingPost && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-          <form onSubmit={handleSavePostEdit} className="bg-white rounded-2xl w-full max-w-md p-4 sm:p-5 space-y-3 shadow-2xl max-h-[90dvh] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <h4 className="font-black text-sm text-gray-900">Edit Dish Post</h4>
-              <button type="button" onClick={() => setIsEditingPost(false)} className="text-gray-400">
-                <X size={16} />
-              </button>
-            </div>
-            <input
-              type="text"
-              required
-              value={editDish}
-              onChange={(e) => setEditDish(e.target.value)}
-              className="w-full px-3 py-2 text-sm border rounded-xl"
-              placeholder="Dish name"
-            />
-            <input
-              type="text"
-              value={editLoc}
-              onChange={(e) => setEditLoc(e.target.value)}
-              className="w-full px-3 py-2 text-sm border rounded-xl"
-              placeholder="Location"
-            />
-            <textarea
-              required
-              rows={3}
-              value={editDesc}
-              onChange={(e) => setEditDesc(e.target.value)}
-              className="w-full px-3 py-2 text-sm border rounded-xl"
-              placeholder="Caption"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setIsEditingPost(false)}
-                className="px-4 py-2 rounded-xl border text-xs font-bold text-gray-600"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={savingPost}
-                className="px-4 py-2 rounded-xl bg-[var(--color-brand-primary)] text-white text-xs font-bold"
-              >
-                {savingPost ? 'Saving...' : 'Save Changes'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      {/* Full Edit Post Modal (Details + Media + Individual Captions) */}
+      <EditPostModal
+        post={post}
+        isOpen={isEditingPost}
+        onClose={() => setIsEditingPost(false)}
+        onSaved={(updated) => {
+          setPost(updated);
+          onPostUpdated?.(updated);
+          showToast('Post updated successfully.');
+        }}
+      />
 
       {/* Report Modal */}
       {isReporting && (

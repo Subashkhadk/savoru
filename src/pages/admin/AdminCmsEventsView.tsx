@@ -14,16 +14,16 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { adminApi } from '../../services/adminApi';
+import AdminKujiView from './AdminKujiView';
 
 type CmsTab = 'categories' | 'events' | 'qa' | 'announcements' | 'kuji';
 
-export default function AdminCmsEventsView() {
-  const [activeTab, setActiveTab] = useState<CmsTab>('categories');
+export default function AdminCmsEventsView({ initialSubTab }: { initialSubTab?: CmsTab }) {
+  const [activeTab, setActiveTab] = useState<CmsTab>(initialSubTab || 'categories');
   const [categories, setCategories] = useState<any[]>([]);
   const [events, setEvents] = useState<any[]>([]);
   const [qaItems, setQaItems] = useState<any[]>([]);
   const [announcements, setAnnouncements] = useState<any[]>([]);
-  const [kujiPrizes, setKujiPrizes] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -32,10 +32,15 @@ export default function AdminCmsEventsView() {
   const [eventForm, setEventForm] = useState<any | null>(null);
   const [qaForm, setQaForm] = useState<any | null>(null);
   const [annForm, setAnnForm] = useState<any | null>(null);
-  const [editingPrize, setEditingPrize] = useState<any | null>(null);
   const [attendeesModal, setAttendeesModal] = useState<{ event: any; list: any[] } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<{ title: string; onConfirm: () => Promise<void> } | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (initialSubTab) {
+      setActiveTab(initialSubTab);
+    }
+  }, [initialSubTab]);
 
   const showMsg = (type: 'success' | 'error', text: string) => {
     setBanner({ type, text });
@@ -45,15 +50,11 @@ export default function AdminCmsEventsView() {
   const fetchAll = async () => {
     setLoading(true);
     try {
-      const [cmsRes, kujiRes] = await Promise.all([
-        adminApi.getCmsOverview(),
-        adminApi.getKujiPrizes(),
-      ]);
+      const cmsRes = await adminApi.getCmsOverview();
       setCategories(cmsRes.data.categories || []);
       setEvents(cmsRes.data.events || []);
       setQaItems(cmsRes.data.qaItems || []);
       setAnnouncements(cmsRes.data.announcements || []);
-      setKujiPrizes(kujiRes.data.prizes || []);
     } catch (err: any) {
       showMsg('error', err.response?.data?.error || 'Failed to load CMS content.');
     } finally {
@@ -143,27 +144,6 @@ export default function AdminCmsEventsView() {
     }
   };
 
-  const handleSavePrize = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingPrize) return;
-    setBusy(true);
-    try {
-      await adminApi.updateKujiPrize(editingPrize.id, {
-        count: Number(editingPrize.count),
-        weight: Number(editingPrize.weight),
-        rarity: editingPrize.rarity,
-        isActive: editingPrize.isActive,
-      });
-      setEditingPrize(null);
-      showMsg('success', 'Food Kuji pool updated.');
-      fetchAll();
-    } catch (err: any) {
-      showMsg('error', err.response?.data?.error || 'Failed to update Kuji prize.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <div className="space-y-6">
       {banner && (
@@ -218,7 +198,7 @@ export default function AdminCmsEventsView() {
         </button>
       </div>
 
-      {loading ? (
+      {loading && activeTab !== 'kuji' ? (
         <div className="p-12 text-center text-xs text-gray-400 bg-[#161f30] border border-gray-800 rounded-2xl">
           Loading CMS configuration...
         </div>
@@ -499,60 +479,8 @@ export default function AdminCmsEventsView() {
             </div>
           )}
 
-          {/* FOOD KUJI POOLS */}
-          {activeTab === 'kuji' && (
-            <div className="p-4 bg-[#161f30] border border-gray-800 rounded-2xl shadow-lg">
-              <h3 className="text-sm font-bold text-white mb-1">Kuji Lottery Pool Inventory & Weights</h3>
-              <p className="text-xs text-gray-400 mb-4">
-                Directly control ticket supplies, rarity drops (S/A/B/C), and probability weight distribution.
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                {kujiPrizes.map((prize) => (
-                  <div
-                    key={prize.id}
-                    className="p-4 bg-[#0f172a] border border-gray-700/80 rounded-2xl flex flex-col justify-between"
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-2 mb-2">
-                        <span className="text-2xl">{prize.emoji}</span>
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
-                              prize.rarity === 'S'
-                                ? 'bg-amber-400 text-black'
-                                : prize.rarity === 'A'
-                                ? 'bg-red-500 text-white'
-                                : 'bg-blue-600 text-white'
-                            }`}
-                          >
-                            Tier {prize.rarity}
-                          </span>
-                          <span className="px-2 py-0.5 rounded bg-gray-800 text-gray-300 text-[10px] font-bold tabular-nums whitespace-nowrap">
-                            ¥{prize.budgetTier}
-                          </span>
-                        </div>
-                      </div>
-                      <h4 className="font-bold text-white text-sm mb-1">{prize.name}</h4>
-                      <p className="text-[11px] text-amber-300/80 mb-2">{prize.jpName}</p>
-                      <p className="text-xs text-gray-400 line-clamp-2 mb-3">{prize.description}</p>
-                    </div>
-                    <div className="pt-3 border-t border-gray-800 flex items-center justify-between text-xs">
-                      <span>
-                        Tickets: <strong className="text-white">{prize.count}</strong> (w:{prize.weight})
-                      </span>
-                      <button
-                        onClick={() => setEditingPrize({ ...prize })}
-                        className="flex items-center gap-1 px-2.5 py-1 bg-gray-800 hover:bg-gray-700 text-amber-300 rounded-lg text-xs font-semibold"
-                      >
-                        <Edit2 size={12} />
-                        <span>Edit</span>
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          {/* FOOD KUJI MANAGEMENT (UNLIMITED DISHES) */}
+          {activeTab === 'kuji' && <AdminKujiView />}
         </>
       )}
 
@@ -898,72 +826,6 @@ export default function AdminCmsEventsView() {
                 className="flex-1 py-2 bg-emerald-600 text-white font-bold rounded-xl text-xs"
               >
                 Save Announcement
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* EDIT KUJI MODAL */}
-      {editingPrize && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <form
-            onSubmit={handleSavePrize}
-            className="bg-[#161f30] border border-gray-700 rounded-3xl p-4 sm:p-6 max-w-md w-full text-white space-y-4 max-h-[90dvh] overflow-y-auto"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold">Adjust Kuji Pool: {editingPrize.name}</h3>
-              <button type="button" onClick={() => setEditingPrize(null)} className="text-gray-400 hover:text-white">
-                <X size={16} />
-              </button>
-            </div>
-            <div>
-              <label className="block text-[11px] text-gray-400 uppercase font-semibold mb-1">Remaining Count</label>
-              <input
-                type="number"
-                min={0}
-                value={editingPrize.count}
-                onChange={(e) => setEditingPrize({ ...editingPrize, count: e.target.value })}
-                className="w-full px-3 py-2 bg-[#0f172a] border border-gray-700 rounded-xl text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] text-gray-400 uppercase font-semibold mb-1">Lottery Weight</label>
-              <input
-                type="number"
-                min={1}
-                value={editingPrize.weight}
-                onChange={(e) => setEditingPrize({ ...editingPrize, weight: e.target.value })}
-                className="w-full px-3 py-2 bg-[#0f172a] border border-gray-700 rounded-xl text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] text-gray-400 uppercase font-semibold mb-1">Rarity Tier</label>
-              <select
-                value={editingPrize.rarity}
-                onChange={(e) => setEditingPrize({ ...editingPrize, rarity: e.target.value })}
-                className="w-full px-3 py-2 bg-[#0f172a] border border-gray-700 rounded-xl text-sm"
-              >
-                <option value="S">S - Legendary</option>
-                <option value="A">A - Super Rare</option>
-                <option value="B">B - Rare</option>
-                <option value="C">C - Standard</option>
-              </select>
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setEditingPrize(null)}
-                className="flex-1 py-2 border border-gray-700 rounded-xl text-xs"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={busy}
-                className="flex-1 py-2 bg-amber-500 text-black font-bold rounded-xl text-xs"
-              >
-                Save Changes
               </button>
             </div>
           </form>

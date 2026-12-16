@@ -6,7 +6,8 @@ import {
   User,
   Calendar,
   Gift,
-  Bell
+  Bell,
+  Trophy,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -50,6 +51,14 @@ export const hamburgerMenuItems: NavItem[] = [
     path: '/planner',
     icon: Calendar,
     description: 'Organize your weekly food journey & saved cultural recipes',
+  },
+  {
+    name: 'Daily Food Quiz',
+    jpName: '毎日グルメクイズ',
+    path: '/quiz',
+    icon: Trophy,
+    description: 'Answer 5 daily food culture questions to earn +1 SAVORU Point',
+    badge: '+1 Pt',
   },
 ];
 

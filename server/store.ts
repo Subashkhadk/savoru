@@ -14,6 +14,7 @@ import {
 } from './pricing';
 import { isCloudSqlConfigured } from '../src/db/index.ts';
 import { pgSync } from './pgPersistence.ts';
+import { deleteStoredMedia } from './mediaStorage.ts';
 
 export type SubscriptionTier = 'free' | 'premium';
 export type SubscriptionPlan = 'monthly' | 'yearly' | 'lifetime' | null;
@@ -54,7 +55,7 @@ export const FREE_LIMITS = {
 export interface PointTransaction {
   id: string;
   userId: string;
-  type: 'earn_post' | 'reserve' | 'release' | 'redeem' | 'admin_adjust' | 'refund';
+  type: 'earn_post' | 'earn_quiz' | 'reserve' | 'release' | 'redeem' | 'admin_adjust' | 'refund';
   amount: number; // + for earn/release, - for reserve/redeem
   yenValue: number;
   balanceAfter: number;
@@ -109,10 +110,18 @@ export interface PaymentTransaction {
 }
 
 export type UserRole = 'super_admin' | 'admin' | 'user';
-export type UserStatus = 'approved' | 'active' | 'pending' | 'suspended' | 'rejected' | 'deactivated';
+export type UserStatus = 'approved' | 'active' | 'pending' | 'suspended' | 'rejected' | 'deactivated' | 'deleted';
 
 export function isUserApprovedStatus(status?: string): boolean {
   return status === 'approved' || status === 'active';
+}
+
+export function isUserDeleted(user?: Pick<User, 'status' | 'deletedAt'> | null): boolean {
+  return Boolean(user && (user.status === 'deleted' || Boolean(user.deletedAt)));
+}
+
+export function isPostDeleted(post?: Pick<PostItem, 'deletedAt'> | null): boolean {
+  return Boolean(post && post.deletedAt);
 }
 
 export interface User {
@@ -150,13 +159,20 @@ export interface User {
   rewardedPostIds?: string[];
   subscription?: UserSubscription;
   usage?: UserUsageCounters;
+  deletedAt?: string;
+  deletedBy?: string;
+  preDeleteStatus?: UserStatus;
 }
 
 export interface MediaAttachment {
   id: string;
+  postId?: string;
   url: string;
   thumbnailUrl?: string;
   mediaType: 'image' | 'video';
+  caption?: string;
+  displayOrder?: number;
+  createdAt?: string;
   mimeType?: string;
   size?: number;
   name?: string;
@@ -199,6 +215,10 @@ export interface PostItem {
   repostOf?: string;
   createdAt: string;
   updatedAt?: string;
+  deletedAt?: string;
+  deletedBy?: string;
+  deletedScope?: 'post' | 'account';
+  preDeleteStatus?: 'published' | 'draft' | 'flagged' | 'hidden';
 }
 
 export interface PostLike {
@@ -326,16 +346,49 @@ export interface AnnouncementItem {
 
 export interface KujiPrizeConfig {
   id: string;
-  budgetTier: string; // '500' | '1000' | '1500' | '2000' | '3000' | '5000'
+  budgetTier: string; // '500' | '1000' | '1500' | '2000' | '3000' | '5000' or custom
   name: string;
   jpName: string;
   rarity: 'S' | 'A' | 'B' | 'C';
   price: string;
   count: number;
   emoji: string;
+  image?: string;
+  category?: string;
   description: string;
   weight: number;
   isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type MealPlanDayKey = 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat' | 'Sun';
+export const MEAL_PLAN_DAY_KEYS: MealPlanDayKey[] = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+export interface MealPlanEntry {
+  id: string;
+  postId?: string;
+  dish: string;
+  image?: string;
+  category?: string;
+  location?: string;
+  description?: string;
+  authorId?: string;
+  authorUsername?: string;
+  authorName?: string;
+  authorAvatar?: string;
+  addedAt: string;
+}
+
+export interface MealPlanRecord {
+  id: string;
+  userId: string;
+  weekStartDate: string; // YYYY-MM-DD (Monday)
+  weekEndDate: string;   // YYYY-MM-DD (Sunday)
+  timezone: string;
+  schedule: Record<string, MealPlanEntry[]>;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface AILogEntry {
@@ -357,7 +410,7 @@ export interface AuditLogEntry {
   adminId: string;
   adminUsername: string;
   action: string;
-  targetType: 'user' | 'post' | 'comment' | 'report' | 'kuji' | 'ai_config' | 'settings' | 'auth' | 'content' | 'points' | 'payment';
+  targetType: 'user' | 'post' | 'comment' | 'report' | 'kuji' | 'quiz' | 'ai_config' | 'settings' | 'auth' | 'content' | 'points' | 'payment';
   targetId?: string;
   details: string;
   ipAddress?: string;
@@ -373,6 +426,7 @@ export interface AppSettings {
   temperature: number;
   maxOutputTokens: number;
   systemPrompt: string;
+  appTimezone?: string;
   featureFlags: {
     kujiEnabled: boolean;
     mapEnabled: boolean;
@@ -396,6 +450,7 @@ export interface DatabaseSchema {
   qaItems: QaItem[];
   announcements: AnnouncementItem[];
   kujiPrizes: KujiPrizeConfig[];
+  mealPlans?: MealPlanRecord[];
   aiLogs: AILogEntry[];
   auditLogs: AuditLogEntry[];
   payments: PaymentTransaction[];
@@ -435,6 +490,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   maxOutputTokens: 2048,
   systemPrompt:
     'You are SAVORU AI — an intelligent, accurate, universal multilingual AI assistant. Automatically detect the language and writing style of each user message and reply in that same language unless they ask for another language. Answer questions across all domains while keeping SAVORU culinary and cultural expertise available when relevant.',
+  appTimezone: 'Asia/Tokyo',
   featureFlags: {
     kujiEnabled: true,
     mapEnabled: true,
@@ -837,6 +893,7 @@ function createInitialDatabase(): DatabaseSchema {
     qaItems: DEFAULT_QA_ITEMS,
     announcements: DEFAULT_ANNOUNCEMENTS,
     kujiPrizes: initialKujiPrizes,
+    mealPlans: [],
     aiLogs: initialAiLogs,
     auditLogs: initialAuditLogs,
     payments: [],
@@ -1089,6 +1146,7 @@ class DatabaseStore {
           qaItems: Array.isArray(parsed.qaItems) && parsed.qaItems.length > 0 ? parsed.qaItems : DEFAULT_QA_ITEMS,
           announcements: Array.isArray(parsed.announcements) ? parsed.announcements : DEFAULT_ANNOUNCEMENTS,
           kujiPrizes: parsed.kujiPrizes || [],
+          mealPlans: Array.isArray(parsed.mealPlans) ? parsed.mealPlans : [],
           aiLogs: parsed.aiLogs || [],
           auditLogs: parsed.auditLogs || [],
           payments: parsed.payments || [],
@@ -1194,6 +1252,16 @@ class DatabaseStore {
     return this.data.users[idx];
   }
 
+  public getActiveUsers(): User[] {
+    return this.data.users.filter((u) => !isUserDeleted(u));
+  }
+
+  public getDeletedUsers(): User[] {
+    return this.data.users
+      .filter((u) => isUserDeleted(u))
+      .sort((a, b) => new Date(b.deletedAt || b.createdAt).getTime() - new Date(a.deletedAt || a.createdAt).getTime());
+  }
+
   public deleteUser(id: string): boolean {
     const initialLen = this.data.users.length;
     this.data.users = this.data.users.filter((u) => u.id !== id);
@@ -1205,8 +1273,180 @@ class DatabaseStore {
     return false;
   }
 
+  public softDeleteUser(
+    id: string,
+    admin?: { id: string; username: string }
+  ): { user: User; affectedPostsCount: number } | null {
+    const user = this.getUserById(id);
+    if (!user) return null;
+    if (isUserDeleted(user)) {
+      return { user, affectedPostsCount: 0 };
+    }
+    const now = new Date().toISOString();
+    const actorName = admin?.username || 'admin';
+    const preStatus: UserStatus = user.status === 'deleted' ? 'approved' : user.status;
+
+    user.preDeleteStatus = preStatus;
+    user.status = 'deleted';
+    user.isApproved = false;
+    user.deletedAt = now;
+    user.deletedBy = actorName;
+    pgSync.persistUser(user);
+
+    let affectedPostsCount = 0;
+    for (const post of this.data.posts) {
+      if (post.author.id === id) {
+        if (!post.deletedAt) {
+          post.preDeleteStatus = post.status;
+          post.deletedAt = now;
+          post.deletedBy = actorName;
+          post.deletedScope = 'account';
+          affectedPostsCount++;
+          pgSync.persistPost(post);
+        }
+        // IMPORTANT: Posts already individually deleted (`deletedScope === 'post'`) keep their 'post' scope
+      }
+    }
+
+    if (admin) {
+      this.addAuditLog({
+        adminId: admin.id,
+        adminUsername: admin.username,
+        action: 'USER_SOFT_DELETED',
+        targetType: 'user',
+        targetId: user.id,
+        details: `Moved @${user.username} to Deleted Accounts trash (hid ${affectedPostsCount} active posts)`,
+      });
+    }
+
+    this.save();
+    return { user, affectedPostsCount };
+  }
+
+  public restoreUser(
+    id: string,
+    admin?: { id: string; username: string }
+  ): { user: User; restoredPostsCount: number; keptDeletedPostsCount: number } | null {
+    const user = this.getUserById(id);
+    if (!user) return null;
+    if (!isUserDeleted(user)) {
+      return { user, restoredPostsCount: 0, keptDeletedPostsCount: 0 };
+    }
+
+    const restoredStatus: UserStatus =
+      user.preDeleteStatus && user.preDeleteStatus !== 'deleted' && user.preDeleteStatus !== 'pending'
+        ? user.preDeleteStatus
+        : 'approved';
+
+    user.status = restoredStatus;
+    user.isApproved = isUserApprovedStatus(restoredStatus);
+    user.deletedAt = undefined;
+    user.deletedBy = undefined;
+    user.preDeleteStatus = undefined;
+    pgSync.persistUser(user);
+
+    let restoredPostsCount = 0;
+    let keptDeletedPostsCount = 0;
+    for (const post of this.data.posts) {
+      if (post.author.id === id && post.deletedAt) {
+        if (post.deletedScope === 'post') {
+          // Rule: individually deleted posts prior to account deletion stay in Deleted Posts
+          keptDeletedPostsCount++;
+          continue;
+        }
+        post.status = post.preDeleteStatus || 'published';
+        post.deletedAt = undefined;
+        post.deletedBy = undefined;
+        post.deletedScope = undefined;
+        post.preDeleteStatus = undefined;
+        restoredPostsCount++;
+        pgSync.persistPost(post);
+      }
+    }
+
+    if (admin) {
+      this.addAuditLog({
+        adminId: admin.id,
+        adminUsername: admin.username,
+        action: 'USER_RESTORED',
+        targetType: 'user',
+        targetId: user.id,
+        details: `Restored @${user.username} (${restoredPostsCount} posts restored, ${keptDeletedPostsCount} individually deleted posts kept in trash)`,
+      });
+    }
+
+    this.save();
+    return { user, restoredPostsCount, keptDeletedPostsCount };
+  }
+
+  public permanentlyDeleteUser(
+    id: string,
+    admin?: { id: string; username: string }
+  ): { deletedPostsCount: number; username: string } | null {
+    const user = this.getUserById(id);
+    if (!user) return null;
+
+    const userPosts = this.data.posts.filter((p) => p.author.id === id);
+    const userPostIdSet = new Set(userPosts.map((p) => p.id));
+
+    for (const p of userPosts) {
+      this.cleanupUnusedMediaForPost(p, userPostIdSet);
+    }
+
+    this.data.posts = this.data.posts.filter((p) => p.author.id !== id);
+    this.data.likes = (this.data.likes || []).filter(
+      (l) => l.userId !== id && !userPostIdSet.has(l.postId)
+    );
+    this.data.comments = (this.data.comments || []).filter(
+      (c) => c.userId !== id && !userPostIdSet.has(c.postId)
+    );
+    this.data.follows = (this.data.follows || []).filter(
+      (f) => f.followerId !== id && f.followingId !== id
+    );
+    this.data.notifications = (this.data.notifications || []).filter((n) => n.userId !== id);
+    this.data.eventRegistrations = (this.data.eventRegistrations || []).filter((r) => r.userId !== id);
+    this.data.mealPlans = (this.data.mealPlans || []).filter((mp) => mp.userId !== id);
+    this.data.users = this.data.users.filter((u) => u.id !== id);
+
+    pgSync.removeUser(id);
+
+    if (admin) {
+      this.addAuditLog({
+        adminId: admin.id,
+        adminUsername: admin.username,
+        action: 'USER_PERMANENTLY_DELETED',
+        targetType: 'user',
+        targetId: id,
+        details: `Permanently deleted account @${user.username} (${user.email}) and ${userPosts.length} posts`,
+      });
+    }
+
+    this.save();
+    return { deletedPostsCount: userPosts.length, username: user.username };
+  }
+
+  public isPostPubliclyVisible(post?: PostItem | null): boolean {
+    if (!post || isPostDeleted(post) || post.status !== 'published') return false;
+    const author = this.getUserById(post.author.id);
+    if (author) {
+      if (isUserDeleted(author)) return false;
+      if (!isUserApprovedStatus(author.status)) return false;
+    }
+    return true;
+  }
+
   public getPosts(): PostItem[] {
     return this.data.posts;
+  }
+
+  public getActivePosts(): PostItem[] {
+    return this.data.posts.filter((p) => !isPostDeleted(p));
+  }
+
+  public getDeletedPosts(): PostItem[] {
+    return this.data.posts
+      .filter((p) => isPostDeleted(p))
+      .sort((a, b) => new Date(b.deletedAt || b.createdAt).getTime() - new Date(a.deletedAt || a.createdAt).getTime());
   }
 
   public addPost(post: PostItem): void {
@@ -1224,30 +1464,370 @@ class DatabaseStore {
     return this.data.posts[idx];
   }
 
-  public deletePost(id: string): boolean {
-    const initialLen = this.data.posts.length;
-    this.data.posts = this.data.posts.filter((p) => p.id !== id);
-    if (this.data.posts.length !== initialLen) {
-      this.data.likes = (this.data.likes || []).filter((l) => l.postId !== id);
-      this.data.comments = (this.data.comments || []).filter((c) => c.postId !== id);
-      pgSync.removePost(id);
-      this.save();
-      return true;
+  public softDeletePost(
+    id: string,
+    admin?: { id: string; username: string },
+    scope: 'post' | 'account' = 'post'
+  ): PostItem | null {
+    const post = this.getPostById(id);
+    if (!post) return null;
+    if (post.deletedAt) {
+      if (scope === 'post' && post.deletedScope !== 'post') {
+        post.deletedScope = 'post';
+        pgSync.persistPost(post);
+        this.save();
+      }
+      return post;
+    }
+
+    const now = new Date().toISOString();
+    post.preDeleteStatus = post.status;
+    post.deletedAt = now;
+    post.deletedBy = admin?.username || 'admin';
+    post.deletedScope = scope;
+    pgSync.persistPost(post);
+
+    if (admin) {
+      this.addAuditLog({
+        adminId: admin.id,
+        adminUsername: admin.username,
+        action: 'POST_SOFT_DELETED',
+        targetType: 'post',
+        targetId: post.id,
+        details: `Moved post "${post.dish}" (${post.id}) by @${post.author.username} to Deleted Posts trash`,
+      });
+    }
+
+    this.save();
+    return post;
+  }
+
+  public restorePost(
+    id: string,
+    admin?: { id: string; username: string }
+  ): { restored?: PostItem; error?: string; code?: string } {
+    const post = this.getPostById(id);
+    if (!post) return { error: 'Deleted post not found.', code: 'NOT_FOUND' };
+    if (!post.deletedAt) return { restored: post };
+
+    const author = this.getUserById(post.author.id);
+    if (author && isUserDeleted(author)) {
+      return {
+        error: `Cannot restore post while creator account @${author.username} is in Deleted Accounts. Restore @${author.username} first.`,
+        code: 'AUTHOR_DELETED',
+      };
+    }
+
+    post.status = post.preDeleteStatus || 'published';
+    post.deletedAt = undefined;
+    post.deletedBy = undefined;
+    post.deletedScope = undefined;
+    post.preDeleteStatus = undefined;
+    pgSync.persistPost(post);
+
+    if (admin) {
+      this.addAuditLog({
+        adminId: admin.id,
+        adminUsername: admin.username,
+        action: 'POST_RESTORED',
+        targetType: 'post',
+        targetId: post.id,
+        details: `Restored post "${post.dish}" (${post.id}) by @${post.author.username}`,
+      });
+    }
+
+    this.save();
+    return { restored: post };
+  }
+
+  private isMediaUrlReferenced(url: string, excludePostIds: Set<string>): boolean {
+    if (!url || !url.startsWith('/uploads/')) return false;
+    for (const p of this.data.posts) {
+      if (excludePostIds.has(p.id)) continue;
+      if (p.image === url || p.videoUrl === url) return true;
+      if (Array.isArray(p.media) && p.media.some((m) => m.url === url || m.thumbnailUrl === url)) {
+        return true;
+      }
+    }
+    for (const k of this.data.kujiPrizes || []) {
+      if (k.image === url) return true;
+    }
+    for (const e of this.data.events || []) {
+      if (e.image === url) return true;
     }
     return false;
+  }
+
+  public cleanupUnusedMediaUrls(urls: Iterable<string>, excludePostId?: string): void {
+    const excluded = excludePostId ? new Set([excludePostId]) : new Set<string>();
+    for (const url of urls) {
+      if (url && url.startsWith('/uploads/') && !this.isMediaUrlReferenced(url, excluded)) {
+        deleteStoredMedia(url);
+        this.data.mediaFiles = (this.data.mediaFiles || []).filter((mf) => mf.url !== url);
+        pgSync.removeMediaFileByUrl(url);
+      }
+    }
+  }
+
+  public cleanupUnusedMediaForPost(post: PostItem, excludePostIds?: Set<string>): void {
+    const excluded = excludePostIds ? new Set(excludePostIds) : new Set<string>();
+    excluded.add(post.id);
+
+    const urls = new Set<string>();
+    if (post.image) urls.add(post.image);
+    if (post.videoUrl) urls.add(post.videoUrl);
+    if (Array.isArray(post.media)) {
+      for (const m of post.media) {
+        if (m.url) urls.add(m.url);
+        if (m.thumbnailUrl) urls.add(m.thumbnailUrl);
+      }
+    }
+
+    for (const url of urls) {
+      if (url.startsWith('/uploads/') && !this.isMediaUrlReferenced(url, excluded)) {
+        deleteStoredMedia(url);
+        this.data.mediaFiles = (this.data.mediaFiles || []).filter((mf) => mf.url !== url);
+        pgSync.removeMediaFileByUrl(url);
+      }
+    }
+  }
+
+  public deletePost(id: string): boolean {
+    const existing = this.getPostById(id);
+    if (!existing) return false;
+    this.cleanupUnusedMediaForPost(existing);
+    this.data.posts = this.data.posts.filter((p) => p.id !== id);
+    this.data.likes = (this.data.likes || []).filter((l) => l.postId !== id);
+    this.data.comments = (this.data.comments || []).filter((c) => c.postId !== id);
+    pgSync.removePost(id);
+    this.save();
+    return true;
+  }
+
+  public permanentlyDeletePost(id: string, admin?: { id: string; username: string }): boolean {
+    const existing = this.getPostById(id);
+    if (!existing) return false;
+    this.cleanupUnusedMediaForPost(existing);
+    this.data.posts = this.data.posts.filter((p) => p.id !== id);
+    this.data.likes = (this.data.likes || []).filter((l) => l.postId !== id);
+    this.data.comments = (this.data.comments || []).filter((c) => c.postId !== id);
+    pgSync.removePost(id);
+
+    if (admin) {
+      this.addAuditLog({
+        adminId: admin.id,
+        adminUsername: admin.username,
+        action: 'POST_PERMANENTLY_DELETED',
+        targetType: 'post',
+        targetId: id,
+        details: `Permanently deleted post "${existing.dish}" (${id}) by @${existing.author.username}`,
+      });
+    }
+
+    this.save();
+    return true;
   }
 
   public getKujiPrizes(): KujiPrizeConfig[] {
     return this.data.kujiPrizes;
   }
 
+  public createKujiPrize(input: Partial<KujiPrizeConfig>, admin?: { id: string; username: string }): KujiPrizeConfig {
+    const now = new Date().toISOString();
+    const budgetNumeric = String(input.budgetTier || '1000').replace(/[^\d]/g, '') || '1000';
+    const created: KujiPrizeConfig = {
+      id: input.id || `kuji-${budgetNumeric}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      budgetTier: budgetNumeric,
+      name: String(input.name || 'Japanese Dish').trim(),
+      jpName: String(input.jpName || input.name || '和食').trim(),
+      rarity: (['S', 'A', 'B', 'C'].includes(String(input.rarity)) ? input.rarity : 'A') as KujiPrizeConfig['rarity'],
+      price: String(input.price || `¥${Number(budgetNumeric).toLocaleString()}`).trim(),
+      count: Math.max(0, Math.floor(Number(input.count ?? 50))),
+      emoji: String(input.emoji || '🍱').trim() || '🍱',
+      image: typeof input.image === 'string' ? input.image.trim() : '',
+      category: typeof input.category === 'string' && input.category.trim() ? input.category.trim() : 'Japanese',
+      description: String(input.description || '').trim(),
+      weight: Math.max(1, Math.floor(Number(input.weight ?? 20))),
+      isActive: input.isActive !== undefined ? Boolean(input.isActive) : true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.kujiPrizes.unshift(created);
+    pgSync.persistKujiPrize(created);
+    if (admin) {
+      this.addAuditLog({
+        adminId: admin.id,
+        adminUsername: admin.username,
+        action: 'KUJI_DISH_CREATED',
+        targetType: 'kuji',
+        targetId: created.id,
+        details: `Created Food Kuji dish "${created.name}" (Tier ¥${created.budgetTier}, Rarity ${created.rarity})`,
+      });
+    }
+    this.save();
+    return created;
+  }
+
   public updateKujiPrize(id: string, updates: Partial<KujiPrizeConfig>): KujiPrizeConfig | null {
     const idx = this.data.kujiPrizes.findIndex((p) => p.id === id);
     if (idx === -1) return null;
-    this.data.kujiPrizes[idx] = { ...this.data.kujiPrizes[idx], ...updates };
-    pgSync.persistKujiPrize(this.data.kujiPrizes[idx]);
+    const prev = this.data.kujiPrizes[idx];
+    const nextBudget = updates.budgetTier !== undefined
+      ? String(updates.budgetTier).replace(/[^\d]/g, '') || prev.budgetTier
+      : prev.budgetTier;
+    const next: KujiPrizeConfig = {
+      ...prev,
+      ...updates,
+      budgetTier: nextBudget,
+      updatedAt: new Date().toISOString(),
+    };
+    if (prev.image && next.image !== prev.image && prev.image.startsWith('/uploads/')) {
+      const stillUsed =
+        this.data.kujiPrizes.some((k) => k.id !== id && k.image === prev.image) ||
+        this.data.posts.some((p) => p.image === prev.image || (p.media || []).some((m) => m.url === prev.image));
+      if (!stillUsed) {
+        deleteStoredMedia(prev.image);
+      }
+    }
+    this.data.kujiPrizes[idx] = next;
+    pgSync.persistKujiPrize(next);
     this.save();
-    return this.data.kujiPrizes[idx];
+    return next;
+  }
+
+  public deleteKujiPrize(id: string, admin?: { id: string; username: string }): boolean {
+    const idx = this.data.kujiPrizes.findIndex((p) => p.id === id);
+    if (idx === -1) return false;
+    const target = this.data.kujiPrizes[idx];
+    this.data.kujiPrizes.splice(idx, 1);
+    if (target.image && target.image.startsWith('/uploads/')) {
+      const stillUsed =
+        this.data.kujiPrizes.some((k) => k.image === target.image) ||
+        this.data.posts.some((p) => p.image === target.image || (p.media || []).some((m) => m.url === target.image));
+      if (!stillUsed) {
+        deleteStoredMedia(target.image);
+      }
+    }
+    pgSync.removeKujiPrize(id);
+    if (admin) {
+      this.addAuditLog({
+        adminId: admin.id,
+        adminUsername: admin.username,
+        action: 'KUJI_DISH_DELETED',
+        targetType: 'kuji',
+        targetId: id,
+        details: `Deleted Food Kuji dish "${target.name}" (${id})`,
+      });
+    }
+    this.save();
+    return true;
+  }
+
+  // ==========================================
+  // MEAL PLANNER (WEEKLY CALENDAR PERSISTENCE)
+  // ==========================================
+
+  public getMealPlanForWeek(userId: string, weekStartDate: string): MealPlanRecord | null {
+    this.data.mealPlans = this.data.mealPlans || [];
+    return (
+      this.data.mealPlans.find(
+        (mp) => mp.userId === userId && mp.weekStartDate === weekStartDate
+      ) || null
+    );
+  }
+
+  public getMealPlansByUser(userId: string): MealPlanRecord[] {
+    this.data.mealPlans = this.data.mealPlans || [];
+    return this.data.mealPlans
+      .filter((mp) => mp.userId === userId)
+      .sort((a, b) => b.weekStartDate.localeCompare(a.weekStartDate));
+  }
+
+  public upsertMealPlanForWeek(params: {
+    userId: string;
+    weekStartDate: string;
+    weekEndDate: string;
+    timezone: string;
+    schedule: Record<string, MealPlanEntry[]>;
+  }): MealPlanRecord {
+    this.data.mealPlans = this.data.mealPlans || [];
+    const now = new Date().toISOString();
+    const sanitizedSchedule: Record<string, MealPlanEntry[]> = {
+      Mon: [],
+      Tue: [],
+      Wed: [],
+      Thu: [],
+      Fri: [],
+      Sat: [],
+      Sun: [],
+    };
+    for (const dayKey of MEAL_PLAN_DAY_KEYS) {
+      const arr = Array.isArray(params.schedule?.[dayKey]) ? params.schedule[dayKey] : [];
+      sanitizedSchedule[dayKey] = arr
+        .filter((item) => item && typeof item.dish === 'string' && item.dish.trim())
+        .slice(0, 24)
+        .map((item, idx) => ({
+          id: item.id ? String(item.id) : `meal-${Date.now()}-${dayKey}-${idx}`,
+          ...(item.postId ? { postId: String(item.postId) } : {}),
+          dish: String(item.dish).trim().slice(0, 140),
+          ...(item.image ? { image: String(item.image) } : {}),
+          ...(item.category ? { category: String(item.category) } : {}),
+          ...(item.location ? { location: String(item.location) } : {}),
+          ...(item.description ? { description: String(item.description).slice(0, 400) } : {}),
+          ...(item.authorId ? { authorId: String(item.authorId) } : {}),
+          ...(item.authorUsername ? { authorUsername: String(item.authorUsername) } : {}),
+          ...(item.authorName ? { authorName: String(item.authorName) } : {}),
+          ...(item.authorAvatar ? { authorAvatar: String(item.authorAvatar) } : {}),
+          addedAt: item.addedAt || now,
+        }));
+    }
+
+    const idx = this.data.mealPlans.findIndex(
+      (mp) => mp.userId === params.userId && mp.weekStartDate === params.weekStartDate
+    );
+
+    if (idx !== -1) {
+      const updated: MealPlanRecord = {
+        ...this.data.mealPlans[idx],
+        weekEndDate: params.weekEndDate,
+        timezone: params.timezone || 'Asia/Tokyo',
+        schedule: sanitizedSchedule,
+        updatedAt: now,
+      };
+      this.data.mealPlans[idx] = updated;
+      pgSync.persistMealPlan(updated);
+      this.save();
+      return updated;
+    }
+
+    const created: MealPlanRecord = {
+      id: `mp-${params.userId}-${params.weekStartDate}`,
+      userId: params.userId,
+      weekStartDate: params.weekStartDate,
+      weekEndDate: params.weekEndDate,
+      timezone: params.timezone || 'Asia/Tokyo',
+      schedule: sanitizedSchedule,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.mealPlans.unshift(created);
+    pgSync.persistMealPlan(created);
+    this.save();
+    return created;
+  }
+
+  public deleteMealPlanForWeek(userId: string, weekStartDate: string): boolean {
+    this.data.mealPlans = this.data.mealPlans || [];
+    const before = this.data.mealPlans.length;
+    this.data.mealPlans = this.data.mealPlans.filter(
+      (mp) => !(mp.userId === userId && mp.weekStartDate === weekStartDate)
+    );
+    pgSync.removeMealPlan(userId, weekStartDate);
+    if (this.data.mealPlans.length !== before) {
+      this.save();
+      return true;
+    }
+    return false;
   }
 
   public getAiLogs(): AILogEntry[] {
@@ -1643,7 +2223,7 @@ class DatabaseStore {
   }
 
   public getSubscriptionAnalytics() {
-    const users = this.getUsers();
+    const users = this.getActiveUsers();
     const monthKey = getCurrentMonthKey();
 
     let freeCount = 0;
@@ -1914,6 +2494,32 @@ class DatabaseStore {
     pgSync.persistPointTransaction(grantTx);
     this.save();
     return user.rewardPoints;
+  }
+
+  /**
+   * Synchronizes an already-committed PostgreSQL Daily Quiz point reward transaction into in-memory state.
+   */
+  public applyQuizRewardSync(params: {
+    userId: string;
+    newRewardPoints: number;
+    transaction: PointTransaction;
+    notification?: NotificationItem;
+  }): void {
+    const user = this.getUserById(params.userId);
+    if (user) {
+      user.rewardPoints = Math.max(0, Math.floor(params.newRewardPoints));
+    }
+    this.data.pointTransactions = this.data.pointTransactions || [];
+    if (!this.data.pointTransactions.some((t) => t.id === params.transaction.id)) {
+      this.data.pointTransactions.unshift(params.transaction);
+    }
+    if (params.notification) {
+      this.data.notifications = this.data.notifications || [];
+      if (!this.data.notifications.some((n) => n.id === params.notification!.id)) {
+        this.data.notifications.unshift(params.notification);
+      }
+    }
+    this.save();
   }
 
   /**
@@ -2483,7 +3089,7 @@ class DatabaseStore {
     const effectiveLikesCount = postLikes.length + baseLikes;
     const likedByMe = viewerUserId ? postLikes.some((l) => l.userId === viewerUserId) : false;
 
-    const media: MediaAttachment[] =
+    const rawMedia: MediaAttachment[] =
       Array.isArray(post.media) && post.media.length > 0
         ? post.media
         : post.videoUrl
@@ -2491,6 +3097,18 @@ class DatabaseStore {
         : post.image
         ? [{ id: `m-${post.id}`, url: post.image, mediaType: 'image' }]
         : [];
+
+    const media: MediaAttachment[] = [...rawMedia]
+      .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0))
+      .map((m, idx) => ({
+        ...m,
+        id: m.id || `pm-${post.id}-${idx}`,
+        postId: m.postId || post.id,
+        mediaType: m.mediaType === 'video' ? 'video' : 'image',
+        caption: typeof m.caption === 'string' ? m.caption : '',
+        displayOrder: typeof m.displayOrder === 'number' ? m.displayOrder : idx,
+        createdAt: m.createdAt || post.createdAt,
+      }));
 
     return {
       ...post,
@@ -2771,10 +3389,16 @@ class DatabaseStore {
 
     for (const f of follows) {
       if (f.followingId === userId && f.followerId !== userId) {
-        followerSet.add(f.followerId);
+        const peer = this.getUserById(f.followerId);
+        if (peer && !isUserDeleted(peer) && isUserApprovedStatus(peer.status)) {
+          followerSet.add(f.followerId);
+        }
       }
       if (f.followerId === userId && f.followingId !== userId) {
-        followingSet.add(f.followingId);
+        const peer = this.getUserById(f.followingId);
+        if (peer && !isUserDeleted(peer) && isUserApprovedStatus(peer.status)) {
+          followingSet.add(f.followingId);
+        }
       }
       if (viewerId && f.followerId === viewerId && f.followingId === userId) {
         isFollowing = true;
@@ -3234,8 +3858,10 @@ class DatabaseStore {
   }
 
   public getRichAnalyticsSummary() {
-    const users = this.data.users || [];
-    const posts = this.data.posts || [];
+    const allUsers = this.data.users || [];
+    const users = allUsers.filter((u) => !isUserDeleted(u));
+    const allPosts = this.data.posts || [];
+    const posts = allPosts.filter((p) => !isPostDeleted(p));
     const likes = this.data.likes || [];
     const comments = this.data.comments || [];
     const payments = this.data.payments || [];
@@ -3272,7 +3898,7 @@ class DatabaseStore {
     const totalLikes = likes.length + posts.reduce((acc, p) => acc + Math.max(0, p.likes || 0), 0);
     const totalComments = comments.filter((c) => c.status === 'visible').length;
     const totalPointsEarned = ptxs
-      .filter((t) => t.amount > 0 && (t.type === 'earn_post' || t.type === 'admin_adjust'))
+      .filter((t) => t.amount > 0 && (t.type === 'earn_post' || t.type === 'earn_quiz' || t.type === 'admin_adjust'))
       .reduce((acc, t) => acc + t.amount, 0);
     const totalPointsRedeemed = Math.abs(
       ptxs.filter((t) => t.type === 'redeem').reduce((acc, t) => acc + t.amount, 0)
@@ -3284,6 +3910,8 @@ class DatabaseStore {
     return {
       pendingRegistrations: users.filter((u) => u.status === 'pending').length,
       deactivatedUsers: users.filter((u) => u.status === 'deactivated' || u.status === 'rejected').length,
+      deletedUsers: allUsers.filter((u) => isUserDeleted(u)).length,
+      deletedPosts: allPosts.filter((p) => isPostDeleted(p)).length,
       photoCount,
       videoCount,
       totalMediaItems: photoCount + videoCount,
@@ -3308,6 +3936,74 @@ export function getCurrentMonthKey(): string {
   const year = now.getUTCFullYear();
   const month = String(now.getUTCMonth() + 1).padStart(2, '0');
   return `${year}-${month}`;
+}
+
+export function isValidTimeZone(tz?: string): boolean {
+  if (!tz || typeof tz !== 'string') return false;
+  try {
+    Intl.DateTimeFormat('en-US', { timeZone: tz }).format(new Date());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function getDateStringInTimeZone(timeZone = 'Asia/Tokyo', now = new Date()): string {
+  const safeTz = isValidTimeZone(timeZone) ? timeZone : 'Asia/Tokyo';
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: safeTz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+
+  const year = Number(parts.find((p) => p.type === 'year')?.value || now.getUTCFullYear());
+  const month = Number(parts.find((p) => p.type === 'month')?.value || now.getUTCMonth() + 1);
+  const day = Number(parts.find((p) => p.type === 'day')?.value || now.getUTCDate());
+
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+export function getCurrentWeekWindow(timeZone = 'Asia/Tokyo', now = new Date()): {
+  weekStartDate: string;
+  weekEndDate: string;
+  todayDate: string;
+  todayDayKey: MealPlanDayKey;
+  timezone: string;
+  days: Array<{ dayKey: MealPlanDayKey; date: string }>;
+} {
+  const safeTz = isValidTimeZone(timeZone) ? timeZone : 'Asia/Tokyo';
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: safeTz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+
+  const year = Number(parts.find((p) => p.type === 'year')?.value || now.getUTCFullYear());
+  const month = Number(parts.find((p) => p.type === 'month')?.value || now.getUTCMonth() + 1);
+  const day = Number(parts.find((p) => p.type === 'day')?.value || now.getUTCDate());
+
+  const localDayUtc = new Date(Date.UTC(year, month - 1, day));
+  const dayOfWeek = localDayUtc.getUTCDay(); // 0 = Sun, 1 = Mon, ... 6 = Sat
+  const offsetFromMonday = (dayOfWeek + 6) % 7;
+
+  const fmtDate = (d: Date) =>
+    `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+
+  const days: Array<{ dayKey: MealPlanDayKey; date: string }> = MEAL_PLAN_DAY_KEYS.map((dayKey, idx) => {
+    const dt = new Date(Date.UTC(year, month - 1, day - offsetFromMonday + idx));
+    return { dayKey, date: fmtDate(dt) };
+  });
+
+  return {
+    weekStartDate: days[0].date,
+    weekEndDate: days[6].date,
+    todayDate: fmtDate(localDayUtc),
+    todayDayKey: MEAL_PLAN_DAY_KEYS[offsetFromMonday],
+    timezone: safeTz,
+    days,
+  };
 }
 
 export const db = new DatabaseStore();

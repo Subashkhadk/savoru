@@ -25,15 +25,21 @@ import {
 } from 'lucide-react';
 import { adminApi } from '../../services/adminApi';
 import { mediaService, MediaAttachment } from '../../services/api';
+import AdminDeletedPostsView from './AdminDeletedPostsView';
 
-type ModerationTab = 'posts' | 'comments' | 'reports';
+type ModerationTab = 'posts' | 'comments' | 'reports' | 'deleted';
 
-export default function AdminPostsInteractionsView() {
-  const [activeTab, setActiveTab] = useState<ModerationTab>('posts');
+export default function AdminPostsInteractionsView({
+  initialSubTab,
+}: {
+  initialSubTab?: ModerationTab;
+}) {
+  const [activeTab, setActiveTab] = useState<ModerationTab>(initialSubTab || 'posts');
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Posts state
   const [posts, setPosts] = useState<any[]>([]);
+  const [deletedPostsCount, setDeletedPostsCount] = useState(0);
   const [pagination, setPagination] = useState({ page: 1, limit: 12, total: 0, totalPages: 1 });
   const [postSearch, setPostSearch] = useState('');
   const [postStatusFilter, setPostStatusFilter] = useState('all');
@@ -110,6 +116,9 @@ export default function AdminPostsInteractionsView() {
         status: postStatusFilter,
       });
       setPosts(res.data.posts || []);
+      if (typeof res.data.deletedCount === 'number') {
+        setDeletedPostsCount(res.data.deletedCount);
+      }
       setPagination(res.data.pagination || { page: 1, limit: 12, total: 0, totalPages: 1 });
     } catch (err: any) {
       showMsg('error', err.response?.data?.error || 'Failed to load posts.');
@@ -143,8 +152,15 @@ export default function AdminPostsInteractionsView() {
   };
 
   useEffect(() => {
+    if (initialSubTab) {
+      setActiveTab(initialSubTab);
+    }
+  }, [initialSubTab]);
+
+  useEffect(() => {
     fetchCategories();
     fetchReports();
+    fetchPosts(1);
   }, []);
 
   useEffect(() => {
@@ -336,6 +352,23 @@ export default function AdminPostsInteractionsView() {
             {openReportsCount > 0 && (
               <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-black">
                 {openReportsCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            onClick={() => setActiveTab('deleted')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition ${
+              activeTab === 'deleted'
+                ? 'bg-rose-700 text-white shadow-md'
+                : 'bg-[#161f30] text-gray-400 hover:text-white border border-gray-800'
+            }`}
+          >
+            <Trash2 size={15} />
+            <span>Deleted Posts</span>
+            {deletedPostsCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-red-950 text-red-200 border border-red-400/40">
+                {deletedPostsCount}
               </span>
             )}
           </button>
@@ -563,16 +596,16 @@ export default function AdminPostsInteractionsView() {
                               <button
                                 onClick={() =>
                                   setConfirmModal({
-                                    title: 'Delete Post Permanently',
-                                    message: `Remove "${post.dish}" and its associated comments and stored media files?`,
+                                    title: 'Move Post to Deleted Posts?',
+                                    message: `"${post.dish}" will be hidden from all feeds, profiles, and Meal Planner recommendations while preserving its media and IDs. You can restore or permanently delete it from Deleted Posts.`,
                                     onConfirm: async () => {
-                                      await adminApi.deletePost(post.id);
-                                      showMsg('success', `Deleted "${post.dish}".`);
+                                      const res = await adminApi.deletePost(post.id);
+                                      showMsg('success', res.data?.message || `Moved "${post.dish}" to Deleted Posts.`);
                                       fetchPosts(pagination.page);
                                     },
                                   })
                                 }
-                                title="Delete Post"
+                                title="Move Post to Trash"
                                 className="p-1.5 rounded-lg border border-gray-700 text-gray-400 hover:text-red-400 hover:bg-red-950/40 transition"
                               >
                                 <Trash2 size={14} />
@@ -825,6 +858,13 @@ export default function AdminPostsInteractionsView() {
             </div>
           )}
         </div>
+      )}
+
+      {/* ======================================= */}
+      {/* TAB 4: DELETED POSTS TRASH */}
+      {/* ======================================= */}
+      {activeTab === 'deleted' && (
+        <AdminDeletedPostsView onCountChange={setDeletedPostsCount} />
       )}
 
       {/* ======================================= */}

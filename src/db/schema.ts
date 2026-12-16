@@ -47,11 +47,15 @@ export const users = pgTable(
     rewardedPostIds: jsonb('rewarded_post_ids').$type<string[]>().notNull().default([]),
     subscription: jsonb('subscription').$type<Record<string, any>>().notNull().default({}),
     usage: jsonb('usage').$type<Record<string, any>>().notNull().default({}),
+    deletedAt: text('deleted_at'),
+    deletedBy: text('deleted_by'),
+    preDeleteStatus: text('pre_delete_status'),
   },
   (table) => [
     index('users_email_idx').on(table.email),
     index('users_username_idx').on(table.username),
     index('users_status_idx').on(table.status),
+    index('users_deleted_at_idx').on(table.deletedAt),
   ]
 );
 
@@ -81,11 +85,37 @@ export const posts = pgTable(
     repostOf: text('repost_of'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at'),
+    deletedAt: text('deleted_at'),
+    deletedBy: text('deleted_by'),
+    deletedScope: text('deleted_scope'),
+    preDeleteStatus: text('pre_delete_status'),
   },
   (table) => [
     index('posts_author_id_idx').on(table.authorId),
     index('posts_status_idx').on(table.status),
     index('posts_created_at_idx').on(table.createdAt),
+    index('posts_deleted_at_idx').on(table.deletedAt),
+  ]
+);
+
+export const postMedia = pgTable(
+  'post_media',
+  {
+    id: text('id').primaryKey(),
+    postId: text('post_id').notNull(),
+    url: text('url').notNull(),
+    thumbnailUrl: text('thumbnail_url'),
+    mediaType: text('media_type').notNull().default('image'),
+    caption: text('caption').notNull().default(''),
+    displayOrder: integer('display_order').notNull().default(0),
+    mimeType: text('mime_type'),
+    size: integer('size'),
+    name: text('name'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('post_media_post_id_idx').on(table.postId),
+    index('post_media_post_order_idx').on(table.postId, table.displayOrder),
   ]
 );
 
@@ -323,9 +353,13 @@ export const kujiPrizes = pgTable('kuji_prizes', {
   price: text('price').notNull(),
   count: integer('count').notNull().default(0),
   emoji: text('emoji').notNull(),
+  image: text('image').default(''),
+  category: text('category').notNull().default('Japanese'),
   description: text('description').notNull(),
   weight: integer('weight').notNull().default(10),
   isActive: boolean('is_active').notNull().default(true),
+  createdAt: text('created_at'),
+  updatedAt: text('updated_at'),
 });
 
 export const aiLogs = pgTable('ai_logs', {
@@ -413,6 +447,197 @@ export const aiConversations = pgTable(
   ]
 );
 
+export interface StoredMealPlanEntry {
+  id: string;
+  postId?: string;
+  dish: string;
+  image?: string;
+  category?: string;
+  location?: string;
+  description?: string;
+  authorId?: string;
+  authorUsername?: string;
+  authorName?: string;
+  authorAvatar?: string;
+  addedAt: string;
+}
+
+export const mealPlans = pgTable(
+  'meal_plans',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').notNull(),
+    weekStartDate: text('week_start_date').notNull(),
+    weekEndDate: text('week_end_date').notNull(),
+    timezone: text('timezone').notNull().default('Asia/Tokyo'),
+    schedule: jsonb('schedule').$type<Record<string, StoredMealPlanEntry[]>>().notNull().default({}),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('meal_plans_user_week_uidx').on(table.userId, table.weekStartDate),
+    index('meal_plans_user_id_idx').on(table.userId),
+    index('meal_plans_week_start_idx').on(table.weekStartDate),
+  ]
+);
+
+export const dailyQuizzes = pgTable(
+  'daily_quizzes',
+  {
+    id: text('id').primaryKey(),
+    title: text('title').notNull(),
+    scheduledDate: text('scheduled_date'),
+    category: text('category').notNull().default('Global Food Culture'),
+    status: text('status').notNull().default('draft'),
+    source: text('source').notNull().default('manual'),
+    generationStatus: text('generation_status').notNull().default('manual'),
+    validationStatus: text('validation_status').notNull().default('valid'),
+    validationErrors: jsonb('validation_errors').$type<string[]>().notNull().default([]),
+    generationRunId: text('generation_run_id'),
+    difficultyMix: text('difficulty_mix').notNull().default('mixed'),
+    isFallbackReserve: boolean('is_fallback_reserve').notNull().default(false),
+    approvedBy: text('approved_by'),
+    approvedAt: text('approved_at'),
+    rejectedReason: text('rejected_reason'),
+    publishedAt: text('published_at'),
+    completedAt: text('completed_at'),
+    createdBy: text('created_by'),
+    updatedBy: text('updated_by'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    index('daily_quizzes_scheduled_date_idx').on(table.scheduledDate),
+    index('daily_quizzes_status_idx').on(table.status),
+    index('daily_quizzes_validation_status_idx').on(table.validationStatus),
+  ]
+);
+
+export const dailyQuizQuestions = pgTable(
+  'daily_quiz_questions',
+  {
+    id: text('id').primaryKey(),
+    quizId: text('quiz_id').notNull(),
+    questionOrder: integer('question_order').notNull(),
+    category: text('category').notNull().default('Global Food Culture'),
+    difficulty: text('difficulty').notNull().default('medium'),
+    prompt: text('prompt').notNull(),
+    normalizedPrompt: text('normalized_prompt').notNull(),
+    options: jsonb('options').$type<string[]>().notNull().default([]),
+    correctIndex: integer('correct_index').notNull().default(0),
+    explanation: text('explanation').notNull(),
+    imageUrl: text('image_url'),
+    validationStatus: text('validation_status').notNull().default('valid'),
+    validationNote: text('validation_note'),
+    factVerified: boolean('fact_verified').notNull().default(false),
+    verificationSource: text('verification_source'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('daily_quiz_questions_quiz_order_uidx').on(table.quizId, table.questionOrder),
+    index('daily_quiz_questions_quiz_id_idx').on(table.quizId),
+    index('daily_quiz_questions_norm_prompt_idx').on(table.normalizedPrompt),
+  ]
+);
+
+export interface DailyQuizGenerationErrorItem {
+  date?: string;
+  questionOrder?: number;
+  code: string;
+  message: string;
+  promptSnippet?: string;
+}
+
+export const dailyQuizAiSettings = pgTable('daily_quiz_ai_settings', {
+  id: text('id').primaryKey(),
+  enabled: boolean('enabled').notNull().default(true),
+  autoPublish: boolean('auto_publish').notNull().default(true),
+  publishTimeJst: text('publish_time_jst').notNull().default('09:00'),
+  timezone: text('timezone').notNull().default('Asia/Tokyo'),
+  aheadDays: integer('ahead_days').notNull().default(30),
+  fallbackReserveTarget: integer('fallback_reserve_target').notNull().default(3),
+  selectedCategories: jsonb('selected_categories').$type<string[]>().notNull().default([]),
+  difficultyLevels: jsonb('difficulty_levels').$type<string[]>().notNull().default(['easy', 'medium', 'hard']),
+  lastAutoRunAt: text('last_auto_run_at'),
+  lastScheduledDateAttempted: text('last_scheduled_date_attempted'),
+  lastPublishedDate: text('last_published_date'),
+  lastErrorAt: text('last_error_at'),
+  lastErrorMessage: text('last_error_message'),
+  updatedBy: text('updated_by'),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const dailyQuizGenerationLogs = pgTable(
+  'daily_quiz_generation_logs',
+  {
+    id: text('id').primaryKey(),
+    triggerType: text('trigger_type').notNull(),
+    status: text('status').notNull(),
+    targetDates: jsonb('target_dates').$type<string[]>().notNull().default([]),
+    requestedCount: integer('requested_count').notNull().default(1),
+    generatedCount: integer('generated_count').notNull().default(0),
+    validatedCount: integer('validated_count').notNull().default(0),
+    rejectedCount: integer('rejected_count').notNull().default(0),
+    retriedQuestionsCount: integer('retried_questions_count').notNull().default(0),
+    createdQuizIds: jsonb('created_quiz_ids').$type<string[]>().notNull().default([]),
+    errors: jsonb('errors').$type<DailyQuizGenerationErrorItem[]>().notNull().default([]),
+    modelUsed: text('model_used'),
+    createdBy: text('created_by'),
+    startedAt: text('started_at').notNull(),
+    completedAt: text('completed_at'),
+  },
+  (table) => [
+    index('daily_quiz_gen_logs_started_at_idx').on(table.startedAt),
+    index('daily_quiz_gen_logs_status_idx').on(table.status),
+  ]
+);
+
+export const dailyQuizAttempts = pgTable(
+  'daily_quiz_attempts',
+  {
+    id: text('id').primaryKey(),
+    quizId: text('quiz_id').notNull(),
+    userId: text('user_id').notNull(),
+    quizDate: text('quiz_date').notNull(),
+    currentStep: integer('current_step').notNull().default(1),
+    status: text('status').notNull().default('in_progress'),
+    score: integer('score').notNull().default(0),
+    pointAwarded: boolean('point_awarded').notNull().default(false),
+    pointTransactionId: text('point_transaction_id'),
+    startedAt: text('started_at').notNull(),
+    completedAt: text('completed_at'),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('daily_quiz_attempts_user_quiz_uidx').on(table.userId, table.quizId),
+    uniqueIndex('daily_quiz_attempts_user_date_uidx').on(table.userId, table.quizDate),
+    index('daily_quiz_attempts_quiz_id_idx').on(table.quizId),
+    index('daily_quiz_attempts_user_id_idx').on(table.userId),
+  ]
+);
+
+export const dailyQuizAnswers = pgTable(
+  'daily_quiz_answers',
+  {
+    id: text('id').primaryKey(),
+    attemptId: text('attempt_id').notNull(),
+    quizId: text('quiz_id').notNull(),
+    questionId: text('question_id').notNull(),
+    userId: text('user_id').notNull(),
+    questionOrder: integer('question_order').notNull(),
+    selectedIndex: integer('selected_index').notNull(),
+    isCorrect: boolean('is_correct').notNull().default(false),
+    answeredAt: text('answered_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('daily_quiz_answers_attempt_order_uidx').on(table.attemptId, table.questionOrder),
+    uniqueIndex('daily_quiz_answers_user_question_uidx').on(table.userId, table.questionId),
+    index('daily_quiz_answers_quiz_id_idx').on(table.quizId),
+    index('daily_quiz_answers_question_id_idx').on(table.questionId),
+  ]
+);
+
 export const schemaMigrations = pgTable('schema_migrations', {
   version: text('version').primaryKey(),
   description: text('description').notNull(),
@@ -424,6 +649,8 @@ export const usersRelations = relations(users, ({ many }) => ({
   likes: many(postLikes),
   comments: many(postComments),
   aiConversations: many(aiConversations),
+  mealPlans: many(mealPlans),
+  dailyQuizAttempts: many(dailyQuizAttempts),
 }));
 
 export const postsRelations = relations(posts, ({ one, many }) => ({
@@ -431,6 +658,66 @@ export const postsRelations = relations(posts, ({ one, many }) => ({
     fields: [posts.authorId],
     references: [users.id],
   }),
+  mediaItems: many(postMedia),
   likes: many(postLikes),
   comments: many(postComments),
+}));
+
+export const postMediaRelations = relations(postMedia, ({ one }) => ({
+  post: one(posts, {
+    fields: [postMedia.postId],
+    references: [posts.id],
+  }),
+}));
+
+export const mealPlansRelations = relations(mealPlans, ({ one }) => ({
+  user: one(users, {
+    fields: [mealPlans.userId],
+    references: [users.id],
+  }),
+}));
+
+export const dailyQuizzesRelations = relations(dailyQuizzes, ({ many }) => ({
+  questions: many(dailyQuizQuestions),
+  attempts: many(dailyQuizAttempts),
+  answers: many(dailyQuizAnswers),
+}));
+
+export const dailyQuizQuestionsRelations = relations(dailyQuizQuestions, ({ one, many }) => ({
+  quiz: one(dailyQuizzes, {
+    fields: [dailyQuizQuestions.quizId],
+    references: [dailyQuizzes.id],
+  }),
+  answers: many(dailyQuizAnswers),
+}));
+
+export const dailyQuizAttemptsRelations = relations(dailyQuizAttempts, ({ one, many }) => ({
+  quiz: one(dailyQuizzes, {
+    fields: [dailyQuizAttempts.quizId],
+    references: [dailyQuizzes.id],
+  }),
+  user: one(users, {
+    fields: [dailyQuizAttempts.userId],
+    references: [users.id],
+  }),
+  answers: many(dailyQuizAnswers),
+}));
+
+export const dailyQuizAnswersRelations = relations(dailyQuizAnswers, ({ one }) => ({
+  attempt: one(dailyQuizAttempts, {
+    fields: [dailyQuizAnswers.attemptId],
+    references: [dailyQuizAttempts.id],
+  }),
+  quiz: one(dailyQuizzes, {
+    fields: [dailyQuizAnswers.quizId],
+    references: [dailyQuizzes.id],
+  }),
+  question: one(dailyQuizQuestions, {
+    fields: [dailyQuizAnswers.questionId],
+    references: [dailyQuizQuestions.id],
+  }),
+  user: one(users, {
+    fields: [dailyQuizAnswers.userId],
+    references: [users.id],
+  }),
 }));

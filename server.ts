@@ -12,6 +12,10 @@ import {
   MediaAttachment,
   User,
   isUserApprovedStatus,
+  isUserDeleted,
+  isPostDeleted,
+  getCurrentWeekWindow,
+  MEAL_PLAN_DAY_KEYS,
 } from './server/store';
 import {
   generateToken,
@@ -64,6 +68,14 @@ import {
   clearUserAiConversations,
   resolveActiveModel,
 } from './server/aiService';
+import {
+  getTodayQuizPayload,
+  submitTodayQuizAnswer,
+  getUserQuizHistory,
+  startDailyQuizScheduler,
+  stopDailyQuizScheduler,
+  QuizServiceError,
+} from './server/quizService';
 
 dotenv.config();
 
@@ -95,6 +107,9 @@ app.get('/uploads/:subFolder/:filename', async (req: Request, res: Response, nex
   } catch (err) {
     return next(err);
   }
+});
+app.use('/uploads', (_req: Request, res: Response) => {
+  return res.status(404).json({ error: 'Media file not found.' });
 });
 
 // Lazily hydrate store from Cloud SQL on first API request (never blocks server startup)
@@ -180,6 +195,62 @@ function extractHashtags(rawHashtags: unknown, text?: string): string[] {
     }
   }
   return Array.from(tags).slice(0, 12);
+}
+
+function normalizePostMediaList(
+  rawMedia: unknown,
+  postId: string,
+  existingMedia?: MediaAttachment[]
+): MediaAttachment[] {
+  if (!Array.isArray(rawMedia)) return [];
+  const existingCreatedAtById = new Map<string, string>();
+  if (Array.isArray(existingMedia)) {
+    for (const em of existingMedia) {
+      if (em?.id && em?.createdAt) {
+        existingCreatedAtById.set(em.id, em.createdAt);
+      }
+    }
+  }
+  const nowIso = new Date().toISOString();
+  const seenIds = new Set<string>();
+  const normalized: MediaAttachment[] = [];
+
+  for (let i = 0; i < rawMedia.length; i++) {
+    const m: any = rawMedia[i];
+    if (!m || typeof m.url !== 'string' || !m.url.trim()) continue;
+    let itemId =
+      typeof m.id === 'string' && m.id.trim()
+        ? m.id.trim()
+        : `pm-${postId}-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`;
+    if (seenIds.has(itemId)) {
+      itemId = `${itemId}-${i}`;
+    }
+    seenIds.add(itemId);
+
+    const mediaType: 'image' | 'video' = m.mediaType === 'video' ? 'video' : 'image';
+    const caption =
+      typeof m.caption === 'string' ? m.caption.trim().slice(0, 500) : '';
+    const createdAt =
+      (typeof m.createdAt === 'string' && m.createdAt.trim()) ||
+      existingCreatedAtById.get(itemId) ||
+      nowIso;
+
+    normalized.push({
+      id: itemId,
+      postId,
+      url: m.url.trim(),
+      mediaType,
+      caption,
+      displayOrder: normalized.length,
+      createdAt,
+      ...(typeof m.mimeType === 'string' && m.mimeType ? { mimeType: m.mimeType } : {}),
+      ...(typeof m.thumbnailUrl === 'string' && m.thumbnailUrl ? { thumbnailUrl: m.thumbnailUrl } : {}),
+      ...(typeof m.size === 'number' && Number.isFinite(m.size) ? { size: m.size } : {}),
+      ...(typeof m.name === 'string' && m.name ? { name: m.name } : {}),
+    });
+  }
+
+  return normalized;
 }
 
 async function sendRecoveryEmailIfConfigured(email: string, username: string, code: string): Promise<boolean> {
@@ -278,7 +349,7 @@ app.post(
   ['/api/media/upload', '/api/media/upload/'],
   requireAuth,
   (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    mediaUploadMiddleware.array('files', 6)(req, res, (err: any) => {
+    mediaUploadMiddleware.array('files', 12)(req, res, (err: any) => {
       if (err) {
         return res.status(400).json({ error: err.message || 'Media upload rejected.' });
       }
@@ -286,6 +357,7 @@ app.post(
     });
   },
   async (req: AuthenticatedRequest, res: Response) => {
+    const savedUrlsForRollback: string[] = [];
     try {
       const uploadedFiles = (req.files as Express.Multer.File[]) || [];
       if (uploadedFiles.length === 0) {
@@ -295,6 +367,7 @@ app.post(
       const savedList = [];
       for (const file of uploadedFiles) {
         const saved = await saveUploadedMedia(file);
+        savedUrlsForRollback.push(saved.url);
         db.addMediaRecord({
           id: saved.id,
           uploaderId: req.user!.id,
@@ -315,6 +388,9 @@ app.post(
       await db.flush();
       return res.status(201).json({ files: savedList });
     } catch (error: any) {
+      if (savedUrlsForRollback.length > 0) {
+        db.cleanupUnusedMediaUrls(savedUrlsForRollback);
+      }
       return res.status(400).json({ error: error.message || 'Failed to store uploaded media.' });
     }
   }
@@ -339,6 +415,14 @@ app.post(['/api/auth/google', '/api/auth/google/'], async (req: Request, res: Re
       db.getUsers().find((u) => u.firebaseUid === decoded.uid) ||
       (await db.findOrFetchUserByEmailOrUsername(decoded.email));
 
+    if (existing && isUserDeleted(existing)) {
+      const rejection = getStatusRejectionPayload(existing);
+      return res.status(403).json({
+        ...rejection,
+        user: sanitizePublicUser(existing),
+      });
+    }
+
     if (!existing && !db.getSettings().allowNewRegistrations) {
       return res.status(403).json({
         error: 'New user registrations are currently disabled by administrator.',
@@ -352,7 +436,7 @@ app.post(['/api/auth/google', '/api/auth/google/'], async (req: Request, res: Re
       avatar: decoded.picture,
     });
 
-    if (!isUserApprovedStatus(user.status)) {
+    if (isUserDeleted(user) || !isUserApprovedStatus(user.status)) {
       const rejection = getStatusRejectionPayload(user);
       return res.status(403).json({
         ...rejection,
@@ -399,6 +483,14 @@ app.post(['/api/auth/login', '/api/auth/login/'], async (req: Request, res: Resp
   }
 
   let activeUser = user;
+  if (isUserDeleted(activeUser)) {
+    const rejection = getStatusRejectionPayload(activeUser);
+    return res.status(403).json({
+      ...rejection,
+      user: sanitizePublicUser(activeUser),
+    });
+  }
+
   if (activeUser.status === 'pending') {
     activeUser =
       db.updateUser(activeUser.id, {
@@ -719,7 +811,7 @@ app.get(['/api/posts', '/api/posts/'], async (req: Request, res: Response) => {
   const authorIdFilter = typeof req.query.authorId === 'string' ? req.query.authorId.trim() : '';
   const qFilter = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
 
-  let list = db.getPosts().filter((p) => p.status === 'published');
+  let list = db.getPosts().filter((p) => db.isPostPubliclyVisible(p));
 
   if (categoryFilter && categoryFilter !== 'all') {
     list = list.filter((p) => p.category.toLowerCase() === categoryFilter);
@@ -737,7 +829,8 @@ app.get(['/api/posts', '/api/posts/'], async (req: Request, res: Response) => {
         p.description.toLowerCase().includes(qFilter) ||
         p.location.toLowerCase().includes(qFilter) ||
         p.author.username.toLowerCase().includes(qFilter) ||
-        (p.hashtags || []).some((h) => h.toLowerCase().includes(qFilter))
+        (p.hashtags || []).some((h) => h.toLowerCase().includes(qFilter)) ||
+        (p.media || []).some((m) => (m.caption || '').toLowerCase().includes(qFilter))
     );
   }
 
@@ -756,7 +849,11 @@ app.get(['/api/posts', '/api/posts/'], async (req: Request, res: Response) => {
 app.get(['/api/posts/:id', '/api/posts/:id/'], async (req: Request, res: Response) => {
   const viewer = await getOptionalActiveUser(req);
   const post = db.getPostById(req.params.id);
-  if (!post) {
+  if (!post || isPostDeleted(post)) {
+    return res.status(404).json({ error: 'Post not found.' });
+  }
+  const author = db.getUserById(post.author.id);
+  if (author && isUserDeleted(author)) {
     return res.status(404).json({ error: 'Post not found.' });
   }
   const canViewNonPublished =
@@ -786,8 +883,11 @@ app.post(['/api/posts', '/api/posts/'], requireAuth, async (req: AuthenticatedRe
     repostOf,
   } = req.body;
 
-  if (!dish || !description) {
-    return res.status(400).json({ error: 'Dish title and caption are required.' });
+  const cleanDish = typeof dish === 'string' ? dish.trim() : '';
+  const cleanDescription = typeof description === 'string' ? description.trim() : '';
+
+  if (!cleanDish) {
+    return res.status(400).json({ error: 'Dish title is required.' });
   }
 
   const targetStatus: 'published' | 'draft' = status === 'draft' ? 'draft' : 'published';
@@ -804,53 +904,76 @@ app.post(['/api/posts', '/api/posts/'], requireAuth, async (req: AuthenticatedRe
     }
   }
 
-  const normalizedMedia: MediaAttachment[] = Array.isArray(media)
-    ? media
-        .filter((m: any) => m && typeof m.url === 'string' && m.url.trim())
-        .map((m: any, i: number) => ({
-          id: m.id || `m-${Date.now()}-${i}`,
-          url: m.url.trim(),
-          mediaType: m.mediaType === 'video' ? 'video' : 'image',
-          mimeType: m.mimeType,
-          thumbnailUrl: m.thumbnailUrl,
-        }))
-    : [];
+  const postId = `post-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const createdAtIso = new Date().toISOString();
+  const normalizedMedia = normalizePostMediaList(media, postId);
+
+  if (Array.isArray(media) && media.length > 0 && normalizedMedia.length === 0) {
+    return res.status(400).json({ error: 'Uploaded media entries were invalid. Please re-upload your photos or videos.' });
+  }
 
   if (normalizedMedia.length === 0) {
     if (typeof videoUrl === 'string' && videoUrl.trim()) {
-      normalizedMedia.push({ id: `m-${Date.now()}-0`, url: videoUrl.trim(), mediaType: 'video' });
+      normalizedMedia.push({
+        id: `pm-${postId}-0`,
+        postId,
+        url: videoUrl.trim(),
+        mediaType: 'video',
+        caption: '',
+        displayOrder: 0,
+        createdAt: createdAtIso,
+      });
     } else if (typeof image === 'string' && image.trim()) {
-      normalizedMedia.push({ id: `m-${Date.now()}-0`, url: image.trim(), mediaType: 'image' });
+      normalizedMedia.push({
+        id: `pm-${postId}-0`,
+        postId,
+        url: image.trim(),
+        mediaType: 'image',
+        caption: '',
+        displayOrder: 0,
+        createdAt: createdAtIso,
+      });
     }
+  }
+
+  if (normalizedMedia.length === 0) {
+    return res.status(400).json({ error: 'Please attach at least one photo or video.' });
   }
 
   const primaryImage =
     normalizedMedia.find((m) => m.mediaType === 'image')?.url ||
     (typeof image === 'string' && image.trim()) ||
+    normalizedMedia[0]?.thumbnailUrl ||
     'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&q=80&w=800';
   const primaryVideo =
     normalizedMedia.find((m) => m.mediaType === 'video')?.url ||
     (typeof videoUrl === 'string' && videoUrl.trim()) ||
     undefined;
 
-  const parsedHashtags = extractHashtags(hashtags, description);
+  const captionTagSource = [
+    cleanDescription,
+    ...normalizedMedia.map((m) => m.caption || ''),
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const parsedHashtags = extractHashtags(hashtags, captionTagSource);
   const cleanLocation =
     typeof location === 'string' && location.trim() ? location.trim() : 'World Discovery';
 
   const newPost = {
-    id: `post-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    id: postId,
     author: {
       id: user.id,
       username: user.username,
       name: user.name || user.username,
       avatar: user.avatar || `https://i.pravatar.cc/150?u=${user.username}`,
     },
-    dish: String(dish).trim(),
+    dish: cleanDish,
     image: primaryImage,
     videoUrl: primaryVideo,
     media: normalizedMedia,
     hashtags: parsedHashtags,
-    description: String(description).trim(),
+    description: cleanDescription,
     location: cleanLocation,
     ...(typeof locationCountry === 'string' && locationCountry.trim()
       ? { locationCountry: locationCountry.trim() }
@@ -865,7 +988,7 @@ app.post(['/api/posts', '/api/posts/'], requireAuth, async (req: AuthenticatedRe
     category: typeof category === 'string' && category.trim() ? category.trim() : 'Community',
     status: targetStatus,
     ...(repostOf ? { repostOf: String(repostOf) } : {}),
-    createdAt: new Date().toISOString(),
+    createdAt: createdAtIso,
   };
 
   db.addPost(newPost);
@@ -907,7 +1030,7 @@ app.post(['/api/posts', '/api/posts/'], requireAuth, async (req: AuthenticatedRe
 
 app.patch(['/api/posts/:id', '/api/posts/:id/'], requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const { id } = req.params;
-  const existing = db.getPosts().find((p) => p.id === id);
+  const existing = db.getPosts().find((p) => p.id === id && !isPostDeleted(p));
 
   if (!existing) {
     return res.status(404).json({ error: 'Post not found.' });
@@ -918,7 +1041,21 @@ app.patch(['/api/posts/:id', '/api/posts/:id/'], requireAuth, async (req: Authen
     return res.status(403).json({ error: 'You do not have permission to edit this post.' });
   }
 
-  const { dish, description, location, image, videoUrl, media, hashtags, category, status } = req.body;
+  const {
+    dish,
+    description,
+    location,
+    locationCountry,
+    locationCity,
+    locationLat,
+    locationLng,
+    image,
+    videoUrl,
+    media,
+    hashtags,
+    category,
+    status,
+  } = req.body;
   const wasPublished = existing.status === 'published';
   const nextStatus: 'published' | 'draft' | 'flagged' | 'hidden' =
     status === 'published' || status === 'draft' ? status : existing.status;
@@ -935,21 +1072,67 @@ app.patch(['/api/posts/:id', '/api/posts/:id/'], requireAuth, async (req: Authen
     }
   }
 
-  const nextDescription = typeof description === 'string' && description.trim() ? description.trim() : existing.description;
-  const parsedHashtags = hashtags !== undefined ? extractHashtags(hashtags, nextDescription) : existing.hashtags;
+  if (typeof dish === 'string' && !dish.trim()) {
+    return res.status(400).json({ error: 'Dish title cannot be empty.' });
+  }
+
+  const nextDescription =
+    typeof description === 'string' ? description.trim() : existing.description;
+
+  let nextMedia = existing.media;
+  let nextImage = typeof image === 'string' && image.trim() ? image.trim() : existing.image;
+  let nextVideoUrl =
+    typeof videoUrl === 'string' ? videoUrl.trim() || undefined : existing.videoUrl;
+  let removedMediaUrls: string[] = [];
+
+  if (Array.isArray(media)) {
+    const normalized = normalizePostMediaList(media, id, existing.media);
+    if (normalized.length === 0) {
+      return res.status(400).json({ error: 'A post must keep at least one photo or video.' });
+    }
+    const prevUrls = new Set<string>(
+      (existing.media || []).map((m) => m.url).filter(Boolean)
+    );
+    const nextUrlSet = new Set(normalized.map((m) => m.url));
+    removedMediaUrls = Array.from(prevUrls).filter((u) => !nextUrlSet.has(u));
+
+    nextMedia = normalized;
+    nextImage =
+      normalized.find((m) => m.mediaType === 'image')?.url ||
+      normalized[0]?.thumbnailUrl ||
+      existing.image;
+    nextVideoUrl = normalized.find((m) => m.mediaType === 'video')?.url;
+  }
+
+  const captionTagSource = [
+    nextDescription,
+    ...(nextMedia || []).map((m) => m.caption || ''),
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const parsedHashtags =
+    hashtags !== undefined ? extractHashtags(hashtags, captionTagSource) : existing.hashtags;
 
   const updated = db.updatePost(id, {
     ...(typeof dish === 'string' && dish.trim() ? { dish: dish.trim() } : {}),
     description: nextDescription,
     ...(typeof location === 'string' && location.trim() ? { location: location.trim() } : {}),
-    ...(typeof image === 'string' && image.trim() ? { image: image.trim() } : {}),
-    ...(typeof videoUrl === 'string' ? { videoUrl: videoUrl.trim() || undefined } : {}),
-    ...(Array.isArray(media) ? { media } : {}),
+    ...(typeof locationCountry === 'string' ? { locationCountry: locationCountry.trim() || undefined } : {}),
+    ...(typeof locationCity === 'string' ? { locationCity: locationCity.trim() || undefined } : {}),
+    ...(typeof locationLat === 'number' && Number.isFinite(locationLat) ? { locationLat } : {}),
+    ...(typeof locationLng === 'number' && Number.isFinite(locationLng) ? { locationLng } : {}),
+    image: nextImage,
+    videoUrl: nextVideoUrl,
+    media: nextMedia,
     ...(parsedHashtags ? { hashtags: parsedHashtags } : {}),
     ...(typeof category === 'string' && category.trim() ? { category: category.trim() } : {}),
     status: nextStatus,
     updatedAt: new Date().toISOString(),
   });
+
+  if (removedMediaUrls.length > 0) {
+    db.cleanupUnusedMediaUrls(removedMediaUrls, id);
+  }
 
   let rewardPointsAwarded = 0;
   if (!wasPublished && updated?.status === 'published' && !updated.repostOf) {
@@ -975,18 +1158,12 @@ app.patch(['/api/posts/:id', '/api/posts/:id/'], requireAuth, async (req: Authen
 app.delete(['/api/posts/:id', '/api/posts/:id/'], requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const { id } = req.params;
   const existing = db.getPostById(id);
-  if (!existing) {
+  if (!existing || isPostDeleted(existing)) {
     return res.status(404).json({ error: 'Post not found.' });
   }
   const user = req.user!;
   if (existing.author.id !== user.id && !isAdminRole(user.role)) {
     return res.status(403).json({ error: 'You do not have permission to delete this post.' });
-  }
-
-  if (Array.isArray(existing.media)) {
-    existing.media.forEach((m) => deleteStoredMedia(m.url));
-  } else if (existing.image) {
-    deleteStoredMedia(existing.image);
   }
 
   db.deletePost(id);
@@ -996,6 +1173,10 @@ app.delete(['/api/posts/:id', '/api/posts/:id/'], requireAuth, async (req: Authe
 });
 
 app.post(['/api/posts/:id/share', '/api/posts/:id/share/'], async (req: Request, res: Response) => {
+  const post = db.getPostById(req.params.id);
+  if (!post || !db.isPostPubliclyVisible(post)) {
+    return res.status(404).json({ error: 'Post not found.' });
+  }
   const sharesCount = db.incrementPostShare(req.params.id);
   if (sharesCount === null) {
     return res.status(404).json({ error: 'Post not found.' });
@@ -1008,7 +1189,7 @@ app.post(['/api/posts/:id/share', '/api/posts/:id/share/'], async (req: Request,
 app.get(['/api/posts/:id/likes', '/api/posts/:id/likes/'], (req: Request, res: Response) => {
   try {
     const post = db.getPostById(req.params.id);
-    if (!post) return res.status(404).json({ error: 'Post not found.' });
+    if (!post || isPostDeleted(post)) return res.status(404).json({ error: 'Post not found.' });
     const likes = db.getPostLikes(post.id);
     return res.json({
       postId: post.id,
@@ -1027,6 +1208,11 @@ app.post(['/api/posts/:id/like', '/api/posts/:id/like/'], requireAuth, async (re
     const postId = req.params.id;
     if (!postId || !postId.trim()) {
       return res.status(400).json({ error: 'Valid post ID is required.' });
+    }
+
+    const targetPost = db.getPostById(postId);
+    if (!targetPost || !db.isPostPubliclyVisible(targetPost)) {
+      return res.status(404).json({ error: 'Post not found or was removed.' });
     }
 
     const result = db.togglePostLike(postId, user);
@@ -1071,7 +1257,7 @@ app.post(['/api/posts/:id/like', '/api/posts/:id/like/'], requireAuth, async (re
 
 app.get(['/api/posts/:id/comments', '/api/posts/:id/comments/'], (req: Request, res: Response) => {
   const post = db.getPostById(req.params.id);
-  if (!post) return res.status(404).json({ error: 'Post not found.' });
+  if (!post || isPostDeleted(post)) return res.status(404).json({ error: 'Post not found.' });
   const limitRaw = typeof req.query.limit === 'string' ? Number(req.query.limit) : 0;
   const offsetRaw = typeof req.query.offset === 'string' ? Number(req.query.offset) : 0;
   const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.floor(limitRaw) : undefined;
@@ -1100,7 +1286,7 @@ app.post(['/api/posts/:id/comments', '/api/posts/:id/comments/'], requireAuth, a
   }
 
   const post = db.getPostById(req.params.id);
-  if (!post) return res.status(404).json({ error: 'Post not found.' });
+  if (!post || !db.isPostPubliclyVisible(post)) return res.status(404).json({ error: 'Post not found.' });
 
   const comment = db.addComment({
     postId: post.id,
@@ -1309,7 +1495,7 @@ async function handleGetFollowList(
   const viewer = await getOptionalActiveUser(req);
   const param = decodeURIComponent(String(req.params.id || '').trim());
   const target = (await db.findOrFetchUserById(param)) || db.getUserByUsername(param);
-  if (!target || (!isUserApprovedStatus(target.status) && !isAdminRole(viewer?.role || ''))) {
+  if (!target || isUserDeleted(target) || (!isUserApprovedStatus(target.status) && !isAdminRole(viewer?.role || ''))) {
     return res.status(404).json({ error: 'User profile not found.' });
   }
 
@@ -1336,7 +1522,7 @@ async function handleGetFollowList(
 
   for (const edge of edges) {
     const peer = db.getUserById(edge.peerId) || (await db.findOrFetchUserById(edge.peerId));
-    if (!peer || !isUserApprovedStatus(peer.status)) continue;
+    if (!peer || isUserDeleted(peer) || !isUserApprovedStatus(peer.status)) continue;
     const subStatus = db.getUserSubscriptionStatus(peer.id);
     const viewerFollowStats = viewer ? db.getFollowStats(peer.id, viewer.id) : null;
     const peerFollowsViewer = viewer ? db.getFollowStats(viewer.id, peer.id).isFollowedByMe : false;
@@ -1393,12 +1579,12 @@ app.get(['/api/users/:id/profile', '/api/users/:id/profile/'], async (req: Reque
   const target =
     (await db.findOrFetchUserById(param)) ||
     db.getUserByUsername(param);
-  if (!target || (!isUserApprovedStatus(target.status) && !isAdminRole(viewer?.role || ''))) {
+  if (!target || isUserDeleted(target) || (!isUserApprovedStatus(target.status) && !isAdminRole(viewer?.role || ''))) {
     return res.status(404).json({ error: 'User profile not found.' });
   }
   const userPosts = db
     .getPosts()
-    .filter((p) => p.author.id === target.id && p.status === 'published')
+    .filter((p) => p.author.id === target.id && db.isPostPubliclyVisible(p))
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .map((p) => db.enrichPost(p, viewer?.id));
 
@@ -1443,10 +1629,10 @@ app.get(['/api/public/cms', '/api/public/cms/'], async (req: Request, res: Respo
   const qaItems = db.getQaItems().filter((q) => q.isActive);
   const announcements = db.getAnnouncements().filter((a) => a.isActive);
 
-  // Compute trending hashtags from published posts
+  // Compute trending hashtags from published active posts
   const tagCounts = new Map<string, number>();
   for (const p of db.getPosts()) {
-    if (p.status !== 'published') continue;
+    if (!db.isPostPubliclyVisible(p)) continue;
     for (const h of p.hashtags || []) {
       const key = h.toLowerCase();
       tagCounts.set(key, (tagCounts.get(key) || 0) + 1);
@@ -1460,6 +1646,218 @@ app.get(['/api/public/cms', '/api/public/cms/'], async (req: Request, res: Respo
   return res.json({ categories, events, qaItems, announcements, trendingHashtags });
 });
 
+// ==========================================
+// PUBLIC FOOD KUJI CATALOG & DRAW
+// ==========================================
+app.get(['/api/public/kuji', '/api/public/kuji/'], (req: Request, res: Response) => {
+  const budgetParam = typeof req.query.budget === 'string' ? req.query.budget.replace(/[^\d]/g, '') : '';
+  const categoryParam = typeof req.query.category === 'string' ? req.query.category.trim().toLowerCase() : '';
+
+  const allActive = db.getKujiPrizes().filter((p) => p.isActive);
+  const budgetTiers = Array.from(new Set(allActive.map((p) => String(p.budgetTier))))
+    .filter(Boolean)
+    .sort((a, b) => Number(a) - Number(b));
+  const categories = Array.from(new Set(allActive.map((p) => p.category || 'Japanese'))).sort();
+
+  let dishes = allActive;
+  if (budgetParam) {
+    dishes = dishes.filter((p) => String(p.budgetTier) === budgetParam);
+  }
+  if (categoryParam && categoryParam !== 'all') {
+    dishes = dishes.filter((p) => (p.category || 'Japanese').toLowerCase() === categoryParam);
+  }
+
+  return res.json({
+    dishes,
+    budgetTiers,
+    categories,
+    totalActive: allActive.length,
+  });
+});
+
+app.post(['/api/public/kuji/draw', '/api/public/kuji/draw/'], (req: Request, res: Response) => {
+  const rawBudget = Number(String(req.body?.budget ?? '1000').replace(/[^\d]/g, '')) || 1000;
+  const active = db.getKujiPrizes().filter((p) => p.isActive);
+  if (active.length === 0) {
+    return res.status(404).json({ error: 'No active Food Kuji dishes are currently available.' });
+  }
+
+  const numericTiers = Array.from(new Set(active.map((p) => Number(p.budgetTier))))
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .sort((a, b) => a - b);
+
+  // Pick exact or closest budget tier <= rawBudget (or smallest available tier)
+  let selectedTier = numericTiers[0];
+  for (const tier of numericTiers) {
+    if (tier <= rawBudget) selectedTier = tier;
+  }
+
+  const pool = active.filter((p) => Number(p.budgetTier) === selectedTier);
+  const effectivePool = pool.length > 0 ? pool : active;
+  const totalWeight = effectivePool.reduce((sum, item) => sum + Math.max(1, Number(item.weight) || 1), 0);
+  let r = Math.random() * totalWeight;
+  let winner = effectivePool[0];
+  for (const item of effectivePool) {
+    r -= Math.max(1, Number(item.weight) || 1);
+    if (r <= 0) {
+      winner = item;
+      break;
+    }
+  }
+
+  return res.json({
+    prize: winner,
+    matchedTier: String(selectedTier),
+    poolSize: effectivePool.length,
+  });
+});
+
+// ==========================================
+// MEAL PLANNER (DYNAMIC RECOMMENDATIONS + DB PERSISTED WEEKLY PLAN)
+// ==========================================
+app.get(['/api/meal-planner/recommendations', '/api/meal-planner/recommendations/'], (req: Request, res: Response) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+  const category = typeof req.query.category === 'string' ? req.query.category.trim().toLowerCase() : '';
+
+  const eligiblePosts = db
+    .getPosts()
+    .filter((p) => db.isPostPubliclyVisible(p))
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+  const categories = Array.from(
+    new Set(eligiblePosts.map((p) => p.category).filter(Boolean))
+  ).sort();
+
+  let filtered = eligiblePosts;
+  if (category && category !== 'all') {
+    filtered = filtered.filter((p) => p.category.toLowerCase() === category);
+  }
+  if (q) {
+    filtered = filtered.filter(
+      (p) =>
+        p.dish.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q) ||
+        p.location.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q) ||
+        p.author.username.toLowerCase().includes(q) ||
+        (p.author.name && p.author.name.toLowerCase().includes(q)) ||
+        (p.hashtags || []).some((h) => h.toLowerCase().includes(q))
+    );
+  }
+
+  const recommendations = filtered.map((p) => {
+    const authorUser = db.getUserById(p.author.id);
+    const enriched = db.enrichPost(p);
+    return {
+      postId: p.id,
+      dish: p.dish,
+      image: p.image || enriched.media?.[0]?.thumbnailUrl || enriched.media?.[0]?.url || '',
+      category: p.category || 'Traditional',
+      location: p.location || 'Global',
+      description: p.description,
+      hashtags: p.hashtags || [],
+      likesCount: enriched.likesCount,
+      createdAt: p.createdAt,
+      author: {
+        id: p.author.id,
+        username: authorUser?.username || p.author.username,
+        name: authorUser?.name || p.author.name || p.author.username,
+        avatar: authorUser?.avatar || p.author.avatar,
+      },
+    };
+  });
+
+  return res.json({
+    recommendations,
+    total: recommendations.length,
+    categories,
+  });
+});
+
+function buildEmptyWeekSchedule(): Record<string, any[]> {
+  const empty: Record<string, any[]> = {};
+  for (const key of MEAL_PLAN_DAY_KEYS) {
+    empty[key] = [];
+  }
+  return empty;
+}
+
+app.get(['/api/meal-planner/current', '/api/meal-planner/current/'], requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  const settings = db.getSettings();
+  const weekWindow = getCurrentWeekWindow(settings.appTimezone || 'Asia/Tokyo');
+  const existing = db.getMealPlanForWeek(req.user!.id, weekWindow.weekStartDate);
+  const schedule = buildEmptyWeekSchedule();
+  if (existing?.schedule) {
+    for (const dayKey of MEAL_PLAN_DAY_KEYS) {
+      if (Array.isArray(existing.schedule[dayKey])) {
+        schedule[dayKey] = existing.schedule[dayKey];
+      }
+    }
+  }
+  return res.json({
+    weekStartDate: weekWindow.weekStartDate,
+    weekEndDate: weekWindow.weekEndDate,
+    todayDate: weekWindow.todayDate,
+    todayDayKey: weekWindow.todayDayKey,
+    timezone: weekWindow.timezone,
+    days: weekWindow.days,
+    schedule,
+    updatedAt: existing?.updatedAt || null,
+    hasSavedPlan: Boolean(existing),
+    historyCount: db.getMealPlansByUser(req.user!.id).length,
+  });
+});
+
+app.put(['/api/meal-planner/current', '/api/meal-planner/current/'], requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const { schedule } = req.body || {};
+  if (!schedule || typeof schedule !== 'object' || Array.isArray(schedule)) {
+    return res.status(400).json({ error: 'Valid weekly schedule object is required.' });
+  }
+
+  const settings = db.getSettings();
+  const weekWindow = getCurrentWeekWindow(settings.appTimezone || 'Asia/Tokyo');
+  const saved = db.upsertMealPlanForWeek({
+    userId: req.user!.id,
+    weekStartDate: weekWindow.weekStartDate,
+    weekEndDate: weekWindow.weekEndDate,
+    timezone: weekWindow.timezone,
+    schedule,
+  });
+
+  await db.flush();
+  return res.json({
+    weekStartDate: saved.weekStartDate,
+    weekEndDate: saved.weekEndDate,
+    todayDate: weekWindow.todayDate,
+    todayDayKey: weekWindow.todayDayKey,
+    timezone: saved.timezone,
+    days: weekWindow.days,
+    schedule: saved.schedule,
+    updatedAt: saved.updatedAt,
+    hasSavedPlan: true,
+    historyCount: db.getMealPlansByUser(req.user!.id).length,
+  });
+});
+
+app.delete(['/api/meal-planner/current', '/api/meal-planner/current/'], requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const settings = db.getSettings();
+  const weekWindow = getCurrentWeekWindow(settings.appTimezone || 'Asia/Tokyo');
+  db.deleteMealPlanForWeek(req.user!.id, weekWindow.weekStartDate);
+  await db.flush();
+  return res.json({
+    cleared: true,
+    weekStartDate: weekWindow.weekStartDate,
+    weekEndDate: weekWindow.weekEndDate,
+    todayDate: weekWindow.todayDate,
+    todayDayKey: weekWindow.todayDayKey,
+    timezone: weekWindow.timezone,
+    days: weekWindow.days,
+    schedule: buildEmptyWeekSchedule(),
+    updatedAt: null,
+    hasSavedPlan: false,
+  });
+});
+
 app.post(['/api/events/:id/register', '/api/events/:id/register/'], requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const result = db.registerForEvent(req.params.id, req.user!);
@@ -1468,6 +1866,59 @@ app.post(['/api/events/:id/register', '/api/events/:id/register/'], requireAuth,
     return res.json(result);
   } catch (err: any) {
     return res.status(404).json({ error: err.message || 'Event not found.' });
+  }
+});
+
+// ==========================================
+// DAILY FOOD QUIZ USER API
+// ==========================================
+app.get(['/api/quiz/today', '/api/quiz/today/'], async (req: Request, res: Response) => {
+  try {
+    const activeUser = await getOptionalActiveUser(req);
+    const payload = await getTodayQuizPayload(activeUser?.id || null);
+    return res.json(payload);
+  } catch (err: any) {
+    if (err instanceof QuizServiceError) {
+      return res.status(err.statusCode).json({ error: err.message, code: err.code });
+    }
+    console.error('[GET /api/quiz/today] Error:', err);
+    return res.status(500).json({ error: 'Failed to load Daily Food Quiz.' });
+  }
+});
+
+app.post(['/api/quiz/today/answer', '/api/quiz/today/answer/'], requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { questionId, selectedIndex, date } = req.body || {};
+    const result = await submitTodayQuizAnswer({
+      userId: req.user!.id,
+      questionId: typeof questionId === 'string' ? questionId.trim() : '',
+      selectedIndex: Number(selectedIndex),
+      clientDate: typeof date === 'string' ? date.trim() : undefined,
+    });
+    return res.json(result);
+  } catch (err: any) {
+    if (err instanceof QuizServiceError) {
+      return res.status(err.statusCode).json({
+        error: err.message,
+        code: err.code,
+        ...(err.details || {}),
+      });
+    }
+    console.error('[POST /api/quiz/today/answer] Error:', err);
+    return res.status(500).json({ error: 'Failed to submit quiz answer.' });
+  }
+});
+
+app.get(['/api/quiz/history', '/api/quiz/history/'], requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const payload = await getUserQuizHistory(req.user!.id);
+    return res.json(payload);
+  } catch (err: any) {
+    if (err instanceof QuizServiceError) {
+      return res.status(err.statusCode).json({ error: err.message, code: err.code });
+    }
+    console.error('[GET /api/quiz/history] Error:', err);
+    return res.status(500).json({ error: 'Failed to load quiz history.' });
   }
 });
 
@@ -1966,9 +2417,11 @@ async function start() {
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`SAVORU Core, Realtime WS & Admin Server running on http://0.0.0.0:${PORT}`);
+    startDailyQuizScheduler();
   });
 
   const shutdown = async () => {
+    stopDailyQuizScheduler();
     closeRealtime();
     httpServer.close();
     if (viteServer) {

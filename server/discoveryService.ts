@@ -1687,7 +1687,7 @@ export function findMatchingCommunityPosts(
   viewerId?: string,
   limit = 12
 ) {
-  const published = db.getPosts().filter((p) => p.status === 'published');
+  const published = db.getPosts().filter((p) => db.isPostPubliclyVisible(p));
   const cityLow = (location?.city || '').toLowerCase();
   const countryLow = (location?.country || '').toLowerCase();
   const regionLow = (location?.region || '').toLowerCase();
@@ -2156,7 +2156,7 @@ export async function getLocationAdaptiveFeed(params: {
   }
 
   // Filter community posts by category / hashtag and rank by geo proximity
-  let rawPosts = db.getPosts().filter((p) => p.status === 'published');
+  let rawPosts = db.getPosts().filter((p) => db.isPostPubliclyVisible(p));
   if (params.category && params.category.toLowerCase() !== 'all') {
     const cat = params.category.toLowerCase();
     rawPosts = rawPosts.filter((p) => p.category.toLowerCase() === cat);

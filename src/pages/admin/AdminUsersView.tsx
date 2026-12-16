@@ -22,12 +22,15 @@ import {
 } from 'lucide-react';
 import { adminApi } from '../../services/adminApi';
 import { useAdminAuth } from '../../context/AdminAuthContext';
+import AdminDeletedAccountsView from './AdminDeletedAccountsView';
 
-export default function AdminUsersView() {
+export default function AdminUsersView({ initialSubTab }: { initialSubTab?: 'active' | 'deleted' }) {
   const { admin: currentAdmin } = useAdminAuth();
+  const [subTab, setSubTab] = useState<'active' | 'deleted'>(initialSubTab || 'active');
 
   const [users, setUsers] = useState<any[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
+  const [deletedCount, setDeletedCount] = useState(0);
   const [pagination, setPagination] = useState({ page: 1, limit: 15, total: 0, totalPages: 1 });
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
@@ -122,6 +125,9 @@ export default function AdminUsersView() {
       });
       setUsers(res.data.users || []);
       setPendingCount(res.data.pendingCount || 0);
+      if (typeof res.data.deletedCount === 'number') {
+        setDeletedCount(res.data.deletedCount);
+      }
       setPagination(res.data.pagination);
     } catch {
       showNotice('error', 'Failed to load user directory.');
@@ -131,8 +137,16 @@ export default function AdminUsersView() {
   };
 
   useEffect(() => {
-    fetchUsers(1);
-  }, [roleFilter, statusFilter, tierFilter]);
+    if (initialSubTab) {
+      setSubTab(initialSubTab);
+    }
+  }, [initialSubTab]);
+
+  useEffect(() => {
+    if (subTab === 'active') {
+      fetchUsers(1);
+    }
+  }, [roleFilter, statusFilter, tierFilter, subTab]);
 
   const handleApprove = async (u: any) => {
     setActionLoadingId(u.id);
@@ -281,9 +295,12 @@ export default function AdminUsersView() {
     if (!deleteTarget) return;
     setActionLoadingId(deleteTarget.id);
     try {
-      await adminApi.deleteUser(deleteTarget.id);
+      const res = await adminApi.deleteUser(deleteTarget.id);
       setDeleteTarget(null);
-      showNotice('success', `Deleted @${deleteTarget.username}`);
+      showNotice(
+        'success',
+        res.data?.message || `Moved @${deleteTarget.username} to Deleted Accounts.`
+      );
       await fetchUsers(pagination.page);
     } catch (err: any) {
       showNotice('error', err.response?.data?.error || 'Failed to delete user.');
@@ -329,6 +346,44 @@ export default function AdminUsersView() {
         )}
       </div>
 
+      {/* Sub-Tabs: Active Users vs Deleted Accounts */}
+      <div className="flex items-center gap-2 border-b border-gray-800 pb-3">
+        <button
+          type="button"
+          onClick={() => setSubTab('active')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition ${
+            subTab === 'active'
+              ? 'bg-emerald-600 text-white shadow-md'
+              : 'bg-[#161f30] text-gray-400 hover:text-white border border-gray-800'
+          }`}
+        >
+          <Users size={14} />
+          <span>Active Users</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSubTab('deleted')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition ${
+            subTab === 'deleted'
+              ? 'bg-red-600 text-white shadow-md'
+              : 'bg-[#161f30] text-gray-400 hover:text-white border border-gray-800'
+          }`}
+        >
+          <Trash2 size={14} />
+          <span>Deleted Accounts</span>
+          {deletedCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-red-950 text-red-200 border border-red-400/40">
+              {deletedCount}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {subTab === 'deleted' ? (
+        <AdminDeletedAccountsView onCountChange={setDeletedCount} />
+      ) : (
+        <>
       {/* Filters */}
       <div className="p-4 bg-[#161f30] border border-gray-800 rounded-2xl flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 shadow-md">
         <form
@@ -647,6 +702,8 @@ export default function AdminUsersView() {
           </div>
         </div>
       </div>
+        </>
+      )}
 
       {/* Edit User Modal */}
       {editModal.isOpen && (
@@ -762,17 +819,19 @@ export default function AdminUsersView() {
         </div>
       )}
 
-      {/* Delete User Confirm Modal */}
+      {/* Soft-Delete User Confirm Modal */}
       {deleteTarget && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="bg-[#161f30] border border-red-500/40 rounded-3xl p-6 max-w-sm w-full text-white space-y-4">
-            <h3 className="font-bold text-sm text-red-400">Delete Account Permanently?</h3>
-            <p className="text-xs text-gray-300">
-              Permanently delete <strong>@{deleteTarget.username}</strong> ({deleteTarget.email})? This cannot be undone.
+          <div className="bg-[#161f30] border border-amber-500/40 rounded-3xl p-6 max-w-sm w-full text-white space-y-4">
+            <h3 className="font-bold text-sm text-amber-300">Move Account to Deleted Accounts?</h3>
+            <p className="text-xs text-gray-300 leading-relaxed">
+              <strong>@{deleteTarget.username}</strong> ({deleteTarget.email}) will be soft-deleted, signed out,
+              and hidden along with their posts from all public feeds and Meal Planner recommendations. You can
+              restore or permanently delete them anytime from the <strong>Deleted Accounts</strong> tab.
             </p>
             <div className="flex gap-2">
               <button onClick={() => setDeleteTarget(null)} className="flex-1 py-2 border border-gray-700 rounded-xl text-xs">Cancel</button>
-              <button onClick={handleConfirmDelete} className="flex-1 py-2 bg-red-600 rounded-xl text-xs font-bold">Delete</button>
+              <button onClick={handleConfirmDelete} className="flex-1 py-2 bg-red-600 rounded-xl text-xs font-bold">Move to Trash</button>
             </div>
           </div>
         </div>

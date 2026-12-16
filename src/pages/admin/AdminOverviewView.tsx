@@ -27,6 +27,7 @@ import {
   Tooltip,
   CartesianGrid,
 } from 'recharts';
+import { Link } from 'react-router-dom';
 import { adminApi } from '../../services/adminApi';
 
 export default function AdminOverviewView() {
@@ -186,7 +187,9 @@ export default function AdminOverviewView() {
             <span>•</span>
             <span className="text-amber-300 font-semibold">{metrics.pendingRegistrations} pending</span>
             <span>•</span>
-            <span className="text-red-400">{metrics.suspendedUsers} suspended</span>
+            <Link to="/admin/dashboard?tab=users&sub=deleted" className="text-red-400 hover:underline font-semibold">
+              {metrics.deletedUsers ?? 0} in trash
+            </Link>
           </div>
         </div>
 
@@ -200,6 +203,10 @@ export default function AdminOverviewView() {
             <span className="text-emerald-400 font-semibold">{metrics.photoCount} photos</span>
             <span>•</span>
             <span className="text-amber-300 font-semibold">{metrics.videoCount} videos</span>
+            <span>•</span>
+            <Link to="/admin/dashboard?tab=moderation&sub=deleted" className="text-red-400 hover:underline font-semibold">
+              {metrics.deletedPosts ?? 0} deleted
+            </Link>
           </div>
         </div>
 

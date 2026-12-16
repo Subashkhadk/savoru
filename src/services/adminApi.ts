@@ -64,6 +64,14 @@ export const adminApi = {
     adminAxios.post(`/users/${id}/points`, { delta, reason }),
   deleteUser: (id: string) =>
     adminAxios.delete(`/users/${id}`),
+  getDeletedUsers: (params?: { page?: number; limit?: number; query?: string }) =>
+    adminAxios.get('/users/deleted', { params }),
+  getDeletedUserDetails: (id: string) =>
+    adminAxios.get(`/users/deleted/${id}/details`),
+  restoreUser: (id: string) =>
+    adminAxios.post(`/users/${id}/restore`),
+  permanentlyDeleteUser: (id: string) =>
+    adminAxios.delete(`/users/${id}/permanent`),
 
   // Subscriptions, Payments & Points
   getSubscriptionAnalytics: () =>
@@ -84,6 +92,12 @@ export const adminApi = {
     adminAxios.patch(`/posts/${id}/status`, { status }),
   deletePost: (id: string) =>
     adminAxios.delete(`/posts/${id}`),
+  getDeletedPosts: (params?: { page?: number; limit?: number; query?: string; scope?: string }) =>
+    adminAxios.get('/posts/deleted', { params }),
+  restorePost: (id: string) =>
+    adminAxios.post(`/posts/${id}/restore`),
+  permanentlyDeletePost: (id: string) =>
+    adminAxios.delete(`/posts/${id}/permanent`),
 
   getComments: (params?: { query?: string }) =>
     adminAxios.get('/comments', { params }),
@@ -107,10 +121,78 @@ export const adminApi = {
   saveAnnouncement: (data: any) => adminAxios.post('/cms/announcements', data),
   deleteAnnouncement: (id: string) => adminAxios.delete(`/cms/announcements/${id}`),
 
-  getKujiPrizes: () =>
-    adminAxios.get('/kuji'),
+  uploadMedia: (file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return adminAxios.post<{ file: any; url: string }>('/media/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+
+  getKujiPrizes: (params?: {
+    query?: string;
+    budgetTier?: string;
+    category?: string;
+    status?: string;
+    page?: number;
+    limit?: number;
+  }) => adminAxios.get('/kuji', { params }),
+  createKujiPrize: (data: any) =>
+    adminAxios.post('/kuji', data),
   updateKujiPrize: (id: string, updates: any) =>
     adminAxios.patch(`/kuji/${id}`, updates),
+  deleteKujiPrize: (id: string) =>
+    adminAxios.delete(`/kuji/${id}`),
+
+  // Daily Food Quiz Management
+  getQuizzes: (params?: {
+    status?: string;
+    source?: string;
+    validationStatus?: string;
+    category?: string;
+    month?: string;
+    from?: string;
+    to?: string;
+    q?: string;
+  }) => adminAxios.get('/quizzes', { params }),
+  getQuizById: (id: string) => adminAxios.get(`/quizzes/${id}`),
+  createQuiz: (data: any) => adminAxios.post('/quizzes', data),
+  updateQuiz: (id: string, data: any) => adminAxios.patch(`/quizzes/${id}`, data),
+  publishQuizNow: (id: string) => adminAxios.post(`/quizzes/${id}/publish`),
+  deleteQuiz: (id: string) => adminAxios.delete(`/quizzes/${id}`),
+  checkQuizDuplicates: (prompts: string[], excludeQuizId?: string) =>
+    adminAxios.post('/quizzes/check-duplicates', { prompts, excludeQuizId }),
+  getQuizHistory: (params?: { from?: string; to?: string; category?: string; q?: string }) =>
+    adminAxios.get('/quizzes/history', { params }),
+  getQuizAnalytics: (params?: { date?: string; from?: string; to?: string }) =>
+    adminAxios.get('/quizzes/analytics', { params }),
+
+  // AI Daily Quiz Generator
+  getAiQuizOverview: () => adminAxios.get('/quizzes/ai/overview'),
+  updateAiQuizSettings: (data: {
+    enabled?: boolean;
+    autoPublish?: boolean;
+    publishTimeJst?: string;
+    timezone?: string;
+    aheadDays?: number;
+    fallbackReserveTarget?: number;
+    selectedCategories?: string[];
+    difficultyLevels?: string[];
+  }) => adminAxios.patch('/quizzes/ai/settings', data),
+  generateAiQuizNow: (data?: { targetDate?: string | null; saveAsFallbackReserve?: boolean }) =>
+    adminAxios.post('/quizzes/ai/generate-now', data || {}),
+  generateAiQuizBatch: (data: {
+    days: number;
+    startDate?: string;
+    includeFallbackReserve?: boolean;
+  }) => adminAxios.post('/quizzes/ai/generate-batch', data),
+  triggerAiQuizSchedulerTick: () => adminAxios.post('/quizzes/ai/scheduler-tick'),
+  regenerateQuizQuestion: (quizId: string, questionOrder: number) =>
+    adminAxios.post(`/quizzes/${quizId}/questions/${questionOrder}/regenerate`),
+  reviewAiQuiz: (
+    quizId: string,
+    data: { action: 'approve' | 'reject' | 'pause'; reason?: string; scheduledDate?: string | null }
+  ) => adminAxios.post(`/quizzes/${quizId}/review`, data),
 
   // AI Management
   getAiConfig: () =>

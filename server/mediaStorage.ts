@@ -10,8 +10,8 @@ const VIDEOS_DIR = path.join(UPLOADS_ROOT, 'videos');
 export const ALLOWED_IMAGE_MIME = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 export const ALLOWED_VIDEO_MIME = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
 
-export const MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
-export const MAX_VIDEO_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
+export const MAX_IMAGE_SIZE_BYTES = 15 * 1024 * 1024; // 15 MB
+export const MAX_VIDEO_SIZE_BYTES = 80 * 1024 * 1024; // 80 MB
 
 export function ensureUploadDirs(): void {
   [UPLOADS_ROOT, IMAGES_DIR, VIDEOS_DIR].forEach((dir) => {
@@ -35,7 +35,7 @@ export const mediaUploadMiddleware = multer({
   storage: multer.memoryStorage(),
   limits: {
     fileSize: MAX_VIDEO_SIZE_BYTES,
-    files: 8,
+    files: 12,
   },
   fileFilter: (_req, file, cb) => {
     const mime = (file.mimetype || '').toLowerCase();

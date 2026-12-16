@@ -127,6 +127,11 @@ export default function PublicProfilePage() {
     setPosts((prev) => prev.filter((p) => p.id !== payload.postId));
   });
 
+  useSocialEvent('post:updated', (payload) => {
+    if (!payload?.post) return;
+    setPosts((prev) => prev.map((p) => (p.id === payload.post.id ? payload.post : p)));
+  });
+
   // Redirect to own editable profile page if user navigates to their own public profile URL
   if (isViewingSelfByParam || (currentUser && profile && currentUser.id === profile.id)) {
     return <Navigate to="/profile" replace />;
